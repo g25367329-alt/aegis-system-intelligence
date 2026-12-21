@@ -12,16 +12,16 @@ Real-time observability. Reproducible diagnostics. No cloud dependency.
 
 AEGIS is a local-first observability engine for Windows and Linux, designed to turn system telemetry into actionable diagnostic context. A Rust collector, terminal interface, embedded browser dashboard and versioned recording format share the same data model. No accounts, external APIs, or background uploads.
 
-![AEGIS 0.4.0 web dashboard on Linux CI](docs/aegis-live.png)
+![AEGIS 0.5.0 native dashboard](docs/aegis-native.png)
 
-*Actual 0.4.0 browser integration capture with live collector data.*
+*Actual cloud CI screenshot of the running native application.*
 
 <details>
-<summary>Native desktop — real CI capture</summary>
+<summary>Process inspector and web dashboard</summary>
 
-![AEGIS 0.4.0 native Rust desktop with live PID profile](docs/aegis-native.png)
+![AEGIS native process inspector](docs/aegis-processes.png)
 
-*Linux Xvfb smoke test; the selected PID is the running AEGIS desktop process. No simulated data.*
+![AEGIS 0.4.0 web dashboard](docs/aegis-live.png)
 
 </details>
 
