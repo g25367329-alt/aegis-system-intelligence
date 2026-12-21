@@ -1,6 +1,6 @@
 [package]
 name = "aegis"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 default-run = "aegis"
 description = "Local-first system observability and reproducible diagnostics"
@@ -36,3 +36,6 @@ required-features = ["desktop"]
 [profile.desktop-release]
 inherits = "release"
 lto = false
+
+[build-dependencies]
+winresource = "0.1"

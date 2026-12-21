@@ -66,6 +66,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 imagemagick
       - run: cargo build --profile desktop-release --features desktop --bin aegis-desktop
+      - name: Verify Windows executable icon
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $path = (Resolve-Path target/desktop-release/aegis-desktop.exe).Path
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($path)
+          if ($null -eq $icon) { throw "No embedded icon" }
+          $bmp = $icon.ToBitmap()
+          $mint = 0
+          for ($y=0; $y -lt $bmp.Height; $y++) {
+            for ($x=0; $x -lt $bmp.Width; $x++) {
+              $c=$bmp.GetPixel($x,$y)
+              if ($c.G -gt 140 -and $c.G -gt ($c.R+40) -and $c.B -gt 90) { $mint++ }
+            }
+          }
+          if ($mint -lt 3) { throw "AEGIS mint icon not found" }
+          Write-Host "PASS: recognizable embedded AEGIS icon ($($bmp.Width)x$($bmp.Height))"
+          $bmp.Dispose()
+          $icon.Dispose()
       - name: Native window and live sampling smoke
         if: runner.os == 'Linux'
         run: |
@@ -73,8 +93,10 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x900x24" bash -c '
             target/desktop-release/aegis-desktop --smoke &
             pid=$!
-            sleep 7
+            sleep 6
             if command -v import; then import -window root qa/aegis-native.png; else magick import -window root qa/aegis-native.png; fi
+            sleep 5
+            if command -v import; then import -window root qa/aegis-processes.png; else magick import -window root qa/aegis-processes.png; fi
             wait "$pid"
           '
       - name: Upload native screenshot
@@ -82,7 +104,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aegis-native-qa
-          path: qa/aegis-native.png
+          path: qa/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -137,5 +159,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt
           else
-            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Session comparison & GPU history" --notes "Compare JSONL recordings in Sessions or with aegis compare baseline.jsonl candidate.jsonl. Review NVIDIA history and sustained GPU or VRAM pressure. Desktop now shows GPU telemetry, RX and TX labels, and per-process I/O. Live NVIDIA readings require nvidia-smi. GPU replay tests use fixtures."
+            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Desktop redesign" --notes "Redesigned native dashboard with separate navigation, enforced dark theme, original application icon, no-window NVIDIA polling on Windows and telemetry-driven UI refresh. Windows console and icon regression checks are included."
           fi

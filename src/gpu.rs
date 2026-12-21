@@ -37,8 +37,18 @@ fn parse(output: &str) -> Option<Vec<Device>> {
     }).collect()
 }
 
+fn background_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW: do not create a console
+    }
+    command
+}
+
 pub fn query() -> Snapshot {
-    let child = Command::new("nvidia-smi")
+    let child = background_command("nvidia-smi")
         .args(["--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu",
                "--format=csv,noheader,nounits"])
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
@@ -102,4 +112,14 @@ pub fn read(state: &Monitor, now: u64) -> Option<Snapshot> {
     let snapshot = state.lock().ok()?;
     if now.saturating_sub(snapshot.timestamp_ms) > 15_000 { return None; }
     Some(snapshot.clone())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_child_has_no_console() {
+    let result = background_command("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+          "Add-Type -Name Console -Namespace Aegis -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern IntPtr GetConsoleWindow();'; if ([Aegis.Console]::GetConsoleWindow() -ne [IntPtr]::Zero) { exit 9 }"])
+        .output().expect("launch hidden test child");
+    assert!(result.status.success(), "child acquired a console: {:?}", result);
 }

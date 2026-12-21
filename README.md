@@ -27,7 +27,7 @@ AEGIS is a local-first observability engine for Windows and Linux, designed to t
 
 ## Quick start
  
-[Windows x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.4.0/aegis-windows-x86_64.zip) · [Linux x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.4.0/aegis-linux-x86_64.tar.gz) · [Checksums](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.4.0/SHA256SUMS.txt)
+[Windows x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.5.0/aegis-windows-x86_64.zip) · [Linux x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.5.0/aegis-linux-x86_64.tar.gz) · [Checksums](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.5.0/SHA256SUMS.txt)
 
 Extract the archive and launch **aegis-desktop**. For the browser dashboard, run **aegis serve**.
 
@@ -62,6 +62,10 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | Diagnostics | JSON Lines recordings, local export and session import |
 | CLI | Live monitor, finite recording, streaming summary and benchmark |
 | Privacy | Loopback-only HTTP service with Host validation; no outbound telemetry |
+
+## Desktop 0.5.0
+
+A native dashboard with four dedicated views, fixed dark colors, live CPU/RAM history, graphics and disk details, process inspection, and pressure diagnostics. The original shield icon is embedded in the Windows executable and used for the native window. Graphics polling starts without a console window on Windows. The desktop refreshes when new telemetry arrives or when interacting with the window.
 
 ## Comparing sessions in 0.4.0
 
