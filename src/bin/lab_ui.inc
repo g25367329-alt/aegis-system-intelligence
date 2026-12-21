@@ -12,7 +12,7 @@ impl Bench {
         self.task=Some(rx);self.message="Collecting frame data…".into();
         std::thread::spawn(move||{let _=tx.send(work());ctx.request_repaint();});
     }
-    fn show(&mut self,ui:&mut egui::Ui,selected:u32){
+    fn show(&mut self,ui:&mut egui::Ui,selected:u32,_host:Arc<Mutex<Telemetry>>){
         if let Some(rx)=&self.task{
             match rx.try_recv(){
                 Ok(r)=>{self.task=None;match r{Ok(data)=>{self.message=format!("{} intervals · {} rows outside selection",data.ms.len(),data.ignored);self.runs[self.slot]=Some(data)},Err(e)=>self.message=e}},
@@ -31,7 +31,14 @@ impl Bench {
                     ui.add(egui::TextEdit::singleline(&mut self.pid).hint_text("Rendering PID").desired_width(140.));
                     let pid=self.pid.trim().parse::<u32>().unwrap_or(0);
                     if ui.add_enabled(pid>0,egui::Button::new(bold("Capture 30 seconds",14.).color(BG)).fill(MINT)).clicked(){
-                        self.launch(ui.ctx().clone(),move||frames::capture(pid,30));
+                        let data=_host.clone();
+                        self.launch(ui.ctx().clone(),move||{
+                            let mut run=frames::capture(pid,30)?;
+                            if let Some(offset)=frames::epoch_offset(){
+                                if let Ok(host)=data.lock(){run.align(offset,&host.history);}
+                            }
+                            Ok(run)
+                        });
                     }
                     label(ui,"Windows trace permissions may be required.");
                 });
@@ -48,7 +55,7 @@ impl Bench {
         let Some(r)=&self.runs[self.slot] else{card(ui,|ui|{
             ui.label(bold("Measure frame pacing",22.));
             ui.label("Import a PresentMon recording for A, then repeat the same workload for B.");
-            label(ui,"Use MsBetweenPresents or CPUFrameTime. The longest stream by frame count is selected.");
+            label(ui,"Use MsBetweenPresents, FrameTime or CPUFrameTime. The longest stream by frame count is selected.");
         });return};
         let fmt=|v:Option<f64>|v.map(|x|format!("{x:.1}")).unwrap_or("—".into());
         ui.columns(4,|c|{
@@ -67,6 +74,11 @@ impl Bench {
             });
             label(ui,"X = frame index. Drag to pan, Ctrl + wheel to zoom, double-click to reset.");
         });
+        if !r.context.is_empty(){card(ui,|ui|{
+            ui.label(bold("Longest spikes  /  nearby host readings",17.));
+            label(ui,"CPU frame start · GPU 0 within 2.5 seconds · timing alone cannot establish cause.");
+            for row in &r.context{ui.label(row);}
+        });}
         if let [Some(a),Some(b)]=&self.runs{
             card(ui,|ui|{
                 ui.label(bold("Benchmark   /   B minus A",17.));

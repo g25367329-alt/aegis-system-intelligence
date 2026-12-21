@@ -248,7 +248,7 @@ impl eframe::App for Desktop {
                         .stroke(egui::Stroke::new(1.,if chosen {LINE} else {Color32::TRANSPARENT}))).clicked() {self.page=page;}
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    label(ui,"v0.7.0 · Performance");ui.label(RichText::new(if self.paused {"DISPLAY PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
+                    label(ui,"v0.7.1 · Performance");ui.label(RichText::new(if self.paused {"DISPLAY PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
                 });
             });
         egui::CentralPanel::default().frame(egui::Frame::default().fill(BG).inner_margin(egui::Margin::same(20))).show(ctx, |ui| {
@@ -325,7 +325,7 @@ impl eframe::App for Desktop {
                         });
                         pressure(ui,history);
                     },
-                    Page::Frames=>self.bench.show(ui,self.selected.load(Ordering::Relaxed)),
+                    Page::Frames=>self.bench.show(ui,self.selected.load(Ordering::Relaxed),self.data.clone()),
                     Page::Timeline=>self.bench.timeline(ui,&self.shown.history),
                     Page::Hardware=>hardware(ui,s),
                     Page::Sessions=>{

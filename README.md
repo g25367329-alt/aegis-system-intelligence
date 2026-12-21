@@ -29,10 +29,10 @@ AEGIS is a local-first observability engine for Windows and Linux, designed to t
 
 </details>
 
-## Performance Intelligence 0.7.0
+## Performance Intelligence 0.7.1
 
 - **Performance lab** — select a rendering PID in Processes, choose Use PID and record 30 seconds with Intel PresentMon on Windows. Keep PresentMon.exe next to aegis-desktop.exe. Windows may require Performance Log Users membership or elevated tracing permissions. CSV import also works on Linux.
-- **Benchmark** — record A and B separately, compare average FPS, low FPS and P99, then copy the comparison. The longest process/swap-chain stream by interval count wins. Use the same workload. Frame index is independent of the host timeline. CPUFrameTime is a fallback for CSV without MsBetweenPresents. These are submission or CPU cadence metrics, not displayed FPS.
+- **Benchmark** — record A and B separately, compare average FPS, low FPS and P99, then copy the comparison. The longest process/swap-chain stream by interval count wins. Use the same workload. For direct captures, the eight longest spikes can be matched by QPC to nearby CPU and RAM samples (1.25 s tolerance) and GPU 0 (2.5 s). Independent CSV imports do not guess host timestamps. FrameTime and CPUFrameTime are fallbacks for CSV without MsBetweenPresents. These are submission or CPU cadence metrics, not displayed FPS.
 - **Low FPS** — 1000 divided by mean milliseconds of the slowest 1% or 0.1% (rounded up, minimum 100 or 1000 intervals respectively). Spikes exceed both twice the median and 33.333 ms. Long charts retain the maximum per bucket. Comparison uses all valid intervals.
 - **System timeline** — zoom CPU, RAM, GPU and VRAM history. On Windows, opt in to a 30-second FerrisETW trace of process start and exit events. The last 256 callback times and PIDs stay in memory.
 - **GPU** — nvml-wrapper reads NVIDIA sensors every two seconds without invoking nvidia-smi. Missing sensors stay unavailable. Clock-limit flags may include idle states. Freeze view pauses host display only.
@@ -127,7 +127,7 @@ aegis serve --database aegis.db --retain-hours 24
 aegis gpu
 ```
 
-Open **Processes** to inspect live NVIDIA telemetry and **Sessions** to replay up to the latest 3,600 archived CPU/RAM/network samples. NVIDIA monitoring requires a working driver with `nvidia-smi` on PATH. Missing or unsupported sensors are explicitly identified; values are not simulated.
+Open **Processes** to inspect live NVIDIA telemetry and **Sessions** to replay up to the latest 3,600 archived CPU/RAM/network samples. NVIDIA monitoring requires a working driver with NVML. Missing or unsupported sensors are explicitly identified; values are not simulated.
 
 The SQLite database remains local and can contain process names. Retention is 1–168 hours; expired samples are removed on each successful write. SQLite may retain freed pages for reuse rather than shrinking the file immediately.
 
