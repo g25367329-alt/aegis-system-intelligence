@@ -152,6 +152,16 @@ fn serve(port: u16) -> Result<()> {
                     let h = history.lock().map_err(|_| std::io::Error::other("collector unavailable"))?;
                     (200, "application/json", serde_json::to_string(&*h)?)
                 }
+                path if path.starts_with("/api/samples?after=") => {
+                    match path.trim_start_matches("/api/samples?after=").parse::<u64>() {
+                        Ok(after) => {
+                            let h = history.lock().map_err(|_| std::io::Error::other("collector unavailable"))?;
+                            let delta: Vec<_> = h.iter().filter(|s| s.timestamp_ms > after).collect();
+                            (200, "application/json", serde_json::to_string(&delta)?)
+                        }
+                        Err(_) => (400, "text/plain", "Invalid timestamp".to_string()),
+                    }
+                }
                 "/health" => (200, "application/json", "{\"status\":\"ok\"}".to_string()),
                 _ => (404, "text/plain", "Not found".to_string()),
             }

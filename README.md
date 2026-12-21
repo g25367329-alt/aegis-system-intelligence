@@ -85,7 +85,7 @@ cargo build --release
 python scripts/smoke.py
 ```
 
-CI builds and tests both Linux and Windows, runs a real sampling/record/replay/benchmark smoke test, validates HTTP routes and Host rejection, and uploads platform binaries. The CI badge is the source of truth for build status. Benchmark results are measured on the executing machine; no synthetic numbers are advertised.
+CI builds and tests both Linux and Windows, runs a real sampling/record/replay/benchmark smoke test, validates HTTP routes and Host rejection, and uploads platform binaries. The Linux job also exercises the browser UI against the actual Rust collector and captures desktop/mobile QA screenshots. The CI badge is the source of truth for build status. Benchmark results are measured on the executing machine; no synthetic numbers are advertised.
 
 ## Engineering notes
 

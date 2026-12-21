@@ -1,0 +1,77 @@
+"""Browser integration test against the actual compiled collector (not a mock)."""
+import json
+import pathlib
+import subprocess
+import time
+import urllib.request
+from playwright.sync_api import sync_playwright
+
+root = pathlib.Path(__file__).resolve().parents[1]
+out = root / "qa"
+out.mkdir(exist_ok=True)
+port = 18766
+base = f"http://127.0.0.1:{port}"
+process = subprocess.Popen([str(root / "target/release/aegis"), "serve", "--port", str(port)])
+try:
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(base + "/api/samples", timeout=1) as r:
+                if json.load(r):
+                    break
+        except OSError:
+            pass
+        time.sleep(0.25)
+    else:
+        raise AssertionError("collector did not start")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width":1487,"height":1058}, device_scale_factor=1, accept_downloads=True)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(base)
+        page.get_by_text("Local collector", exact=True).wait_for(timeout=15000)
+        page.locator("#process-rows tr").first.wait_for()
+        assert page.locator("#cpu").inner_text() != "—"
+        pid = page.locator("#process-rows tr").first.locator("td").nth(1).inner_text()
+        page.locator("#search").fill(pid)
+        assert page.locator("#process-rows tr").count() >= 1
+        assert pid in page.locator("#process-rows").inner_text()
+        page.locator("#search").fill("")
+        page.locator("#pause").click()
+        assert page.locator("#status").inner_text() == "Paused"
+        page.locator("#pause").click()
+        page.locator("#window").select_option("30")
+        assert "samples" in page.locator("#timeline-subtitle").inner_text()
+        page.get_by_role("button", name="Processes", exact=True).click()
+        assert page.locator("#all-process-rows tr").count() > 0
+        page.locator("#processes button[data-sort='memory_bytes']").click()
+        assert "▾" in page.locator("#processes button[data-sort='memory_bytes']").inner_text()
+        page.get_by_role("button", name="Sessions", exact=True).click()
+        with page.expect_download() as downloaded:
+            page.locator("#export-history").click()
+        data = pathlib.Path(downloaded.value.path()).read_bytes()
+        assert json.loads(data.splitlines()[0])["schema_version"] == 1
+        page.locator("#import").set_input_files({"name":"test.jsonl","mimeType":"text/plain","buffer":data})
+        page.get_by_text("Local session replay", exact=True).wait_for()
+        assert page.locator("#page-title").inner_text() == "Session replay"
+        page.get_by_role("button", name="Sessions", exact=True).click()
+        page.locator("#back-live").click()
+        assert page.locator("#page-title").inner_text() == "Live telemetry"
+        page.get_by_text("Local collector", exact=True).wait_for()
+        page.locator("#record").click()
+        assert "Stop" in page.locator("#record").inner_text()
+        with page.expect_download() as recording:
+            page.locator("#record").click()
+        assert pathlib.Path(recording.value.path()).read_text().strip()
+        page.locator("#notice").evaluate("(el) => { el.hidden = true }")
+        page.wait_for_timeout(5000)
+        page.screenshot(path=str(out / "aegis-desktop.png"), full_page=True)
+        page.set_viewport_size({"width":390,"height":844})
+        page.screenshot(path=str(out / "aegis-mobile.png"), full_page=True)
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert not errors, errors
+        print("PASS: live dashboard, process filter and sort, pause/resume, chart window, recording, import/replay, export, mobile layout")
+        browser.close()
+finally:
+    process.terminate()
+    process.wait(timeout=10)

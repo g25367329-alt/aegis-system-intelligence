@@ -4,3 +4,6 @@
 *.zip
 *.log
 .DS_Store
+
+/qa/
+__pycache__/

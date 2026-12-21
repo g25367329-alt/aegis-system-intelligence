@@ -101,14 +101,16 @@ function stopRecording(){
 }
 async function poll(){
   try{
-    const response=await fetch("/api/samples",{cache:"no-store"});
+    const lastSeen=state.live.at(-1)?.timestamp_ms;
+    const response=await fetch(lastSeen?"/api/samples?after="+lastSeen:"/api/samples",{cache:"no-store"});
     if(!response.ok)throw new Error("HTTP "+response.status);
     const raw=await response.json();if(!Array.isArray(raw))throw new Error("Invalid sample response");
-    const fresh=raw.filter(valid);state.live=fresh;state.connected=true;
+    const newest=raw.filter(valid);
+    const fresh=[...state.live,...newest].slice(-300);state.live=fresh;state.connected=true;
     if(state.recording){const last=state.recording.at(-1)?.timestamp_ms||0;state.recording.push(...fresh.filter(s=>s.timestamp_ms>last));if(state.recording.length>=3600){state.recording=state.recording.slice(0,3600);stopRecording();}}
     if(!state.paused&&!state.replay){state.shown=fresh;render();}
     if(!state.replay)status(state.paused?"Paused":fresh.length?"Local collector":"Waiting for first sample",fresh.length?"live":"");
-  }catch(e){state.connected=false;if(!state.replay)status("Collector unavailable","error");}
+  }catch(e){state.connected=false;state.live=[];if(!state.replay)status("Collector unavailable","error");}
   finally{setTimeout(poll,1000);}
 }
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
