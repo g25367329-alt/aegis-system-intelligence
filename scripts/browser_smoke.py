@@ -5,7 +5,7 @@ import subprocess
 import time
 import tempfile
 import urllib.request
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 root = pathlib.Path(__file__).resolve().parents[1]
 out = root / "qa"
@@ -61,7 +61,7 @@ try:
         assert json.loads(data.splitlines()[0])["schema_version"] == 1
         page.locator("#import").set_input_files({"name":"test.jsonl","mimeType":"text/plain","buffer":data})
         page.get_by_text("Local session replay", exact=True).wait_for()
-        assert page.locator("#page-title").inner_text() == "Session replay"
+        expect(page.locator("#page-title")).to_have_text("Session replay")
         page.get_by_role("button", name="Sessions", exact=True).click()
         page.locator("#back-live").click()
         assert page.locator("#page-title").inner_text() == "Live telemetry"

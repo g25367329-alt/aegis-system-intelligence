@@ -127,7 +127,7 @@ $("import").addEventListener("change",async e=>{
     openReplay(samples);
   }catch(err){flash("Unable to open recording: "+err.message);}
 });
-$("back-live").addEventListener("click",()=>{state.replay=null;state.paused=false;state.shown=state.live;$("pause").textContent="Ⅱ Pause";$("record").disabled=false;$("pause").disabled=false;$("back-live").hidden=true;$("session-summary").textContent="";showView("overview");});
+$("back-live").addEventListener("click",()=>{state.replay=null;state.paused=false;state.shown=state.live;$("pause").textContent="Ⅱ Pause";$("record").disabled=false;$("pause").disabled=false;$("back-live").hidden=true;$("session-summary").textContent="";status(state.connected?(state.live.length?"Local collector":"Waiting for first sample"):"Collector unavailable",state.connected?(state.live.length?"live":""):"error");showView("overview");});
 
 function openReplay(samples) {
     if(state.recording)stopRecording();state.replay=samples.sort((a,b)=>a.timestamp_ms-b.timestamp_ms);$("record").disabled=true;$("pause").disabled=true;$("back-live").hidden=false;
