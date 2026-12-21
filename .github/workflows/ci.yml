@@ -1,0 +1,34 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Test and package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default stable
+      - run: cargo test --all-targets
+      - run: cargo build --release
+      - run: cargo run --release -- watch --samples 1 --interval-ms 300
+      - run: cargo run --release -- record --samples 2 --interval-ms 300 --output smoke.jsonl
+      - run: cargo run --release -- replay smoke.jsonl
+      - run: cargo run --release -- benchmark --samples 5
+      - name: Web API smoke test
+        run: python scripts/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aegis-${{ matrix.os }}
+          path: |
+            target/release/aegis
+            target/release/aegis.exe
+          if-no-files-found: error

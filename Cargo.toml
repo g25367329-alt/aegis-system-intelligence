@@ -1,0 +1,18 @@
+[package]
+name = "aegis"
+version = "0.1.0"
+edition = "2021"
+description = "Local-first system observability and reproducible diagnostics"
+license = "MIT"
+repository = "https://github.com/g25367329-alt/aegis-system-intelligence"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sysinfo = "0.30.13"
+tiny_http = "0.12"
+
+[profile.release]
+lto = "thin"
+strip = true

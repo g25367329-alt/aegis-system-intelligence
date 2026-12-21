@@ -1,2 +1,102 @@
-# aegis-system-intelligence
-Local-first system observability engine — live telemetry, process analytics, anomaly detection and reproducible diagnostics.
+<div align="center">
+
+# AEGIS
+**System Intelligence**
+
+Real-time observability. Reproducible diagnostics. No cloud dependency.
+
+[![CI](https://github.com/g25367329-alt/aegis-system-intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/g25367329-alt/aegis-system-intelligence/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-60e8c0)](LICENSE)
+
+</div>
+
+AEGIS is a local-first observability engine for Windows and Linux, designed to turn system telemetry into actionable diagnostic context. A Rust collector, terminal interface, embedded browser dashboard and versioned recording format share the same data model. No accounts, external APIs, or background uploads.
+
+## Quick start
+
+Install a stable Rust toolchain, then:
+
+```bash
+git clone https://github.com/g25367329-alt/aegis-system-intelligence.git
+cd aegis-system-intelligence
+cargo build --release
+cargo run --release -- serve
+```
+
+Open **http://127.0.0.1:8765**. The first live sample appears after approximately one second.
+
+Alternatively, get the platform binary from a successful [GitHub Actions build](https://github.com/g25367329-alt/aegis-system-intelligence/actions).
+
+## Features
+
+| Capability | Implementation |
+|---|---|
+| CPU / RAM / swap | Live system-wide utilization |
+| Network | Receive and transmit byte rates across visible interfaces |
+| Processes | Top CPU and memory candidates, PID, RSS and disk byte deltas |
+| Storage | Volume capacity and free space |
+| Anomalies | Rolling z-score with warm-up and minimum variance floors |
+| Dashboard | Live timeline, pause, window selection, process filters and sorting |
+| Diagnostics | JSON Lines recordings, local export and session import |
+| CLI | Live monitor, finite recording, streaming summary and benchmark |
+| Privacy | Loopback-only HTTP service with Host validation; no outbound telemetry |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    OS[Operating system] --> C[sysinfo collector]
+    C --> M[Versioned sample model]
+    M --> D[Rolling anomaly detector]
+    D --> R[Bounded sample ring]
+    R --> API[Loopback read-only HTTP API]
+    API --> UI[Embedded dashboard]
+    D --> CLI[Terminal monitor]
+    D --> JSONL[JSON Lines recorder]
+    JSONL --> Replay[Streaming summary]
+```
+
+The server embeds its assets in the binary. Sampling is isolated from HTTP requests by a bounded, shared ring buffer. The browser only reads telemetry; record/export/import operations remain local. The ring stores at most 300 samples. Process candidates are the union of the top 30 by CPU and memory; it is not an exhaustive process inventory.
+
+## Command-line interface
+
+```bash
+# Live terminal monitor
+cargo run --release -- watch
+
+# Capture 60 samples without overwriting existing files
+cargo run --release -- record --samples 60 --output session.jsonl
+
+# Streaming summary: mean / peak CPU, peak RAM, anomaly count
+cargo run --release -- replay session.jsonl
+
+# Measure collector latency on this host
+cargo run --release -- benchmark --samples 20
+
+# Local dashboard on a different port
+cargo run --release -- serve --port 8766
+```
+
+## Verification
+
+```bash
+cargo test --all-targets
+cargo build --release
+python scripts/smoke.py
+```
+
+CI builds and tests both Linux and Windows, runs a real sampling/record/replay/benchmark smoke test, validates HTTP routes and Host rejection, and uploads platform binaries. The CI badge is the source of truth for build status. Benchmark results are measured on the executing machine; no synthetic numbers are advertised.
+
+## Engineering notes
+
+- **Anomaly detection** uses a rolling 60-observation baseline and 3.5 z-score threshold, ignoring observations until five valid baseline samples exist. Alerts indicate statistical spikes, not root-cause attribution.
+- **Process CPU** can exceed 100% because the value represents percent of one logical CPU. Aggregate CPU is bounded to 0–100%.
+- **Network rates** use byte deltas divided by elapsed sample time. Virtual interfaces can be counted, so aggregate traffic is not unique internet throughput.
+- **Recordings** include local process names and resource usage. Treat exported files as diagnostic data; share them only after review.
+- GPU/VRAM, per-device disk throughput, long-term SQLite retention, native desktop packaging, and profiler integrations are planned rather than represented as completed functionality.
+
+See [architecture and tradeoffs](docs/architecture.md) and [contribution guide](CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

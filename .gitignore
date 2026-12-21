@@ -1,0 +1,6 @@
+/target/
+/sessions/
+*.jsonl
+*.zip
+*.log
+.DS_Store

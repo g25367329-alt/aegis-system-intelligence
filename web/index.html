@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AEGIS · System Intelligence</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<aside class="rail">
+  <div class="brand"><div class="mark" aria-hidden="true">⬡</div><div><strong>AEGIS</strong><small>System Intelligence</small></div></div>
+  <nav aria-label="Workspace"><button data-view="overview" class="selected" aria-current="page"><span aria-hidden="true">⌂</span> Overview</button><button data-view="processes"><span aria-hidden="true">≋</span> Processes</button><button data-view="sessions"><span aria-hidden="true">›_</span> Sessions</button></nav>
+  <div class="rail-foot">Local-first diagnostics<br><small>AEGIS 0.1.0</small></div>
+</aside>
+<main>
+<header><div class="head"><h1 id="page-title">Live telemetry</h1><div class="status"><i id="status-dot"></i><span id="status">Connecting to collector…</span></div></div><div class="actions"><button id="pause">Ⅱ&nbsp; Pause</button><button id="record" class="primary">●&nbsp; Record</button></div></header>
+<p id="notice" role="status" hidden></p>
+<section id="overview">
+  <div class="metrics">
+    <article class="metric"><div><h2>CPU load</h2><strong id="cpu">—</strong><p id="cpu-detail">System-wide utilization</p></div><canvas id="spark-cpu" aria-label="Recent CPU utilization" role="img"></canvas></article>
+    <article class="metric"><div><h2>Memory</h2><strong id="memory">—</strong><p id="memory-detail">Waiting for sample</p></div><canvas id="spark-memory" aria-label="Recent memory utilization" role="img"></canvas></article>
+    <article class="metric"><div><h2>Network throughput</h2><strong id="network">—</strong><p id="network-detail">Waiting for sample</p></div><canvas id="spark-network" aria-label="Recent network throughput" role="img"></canvas></article>
+  </div>
+  <section class="panel timeline">
+    <div class="panel-head"><div><h2>System activity timeline</h2><p id="timeline-subtitle">CPU and memory usage over time</p></div><select id="window" aria-label="Timeline sample window"><option value="30">30 samples</option><option value="60" selected>60 samples</option><option value="300">300 samples</option></select></div>
+    <canvas id="timeline" role="img" aria-label="CPU and memory utilization timeline from zero to one hundred percent"></canvas>
+    <div class="legend"><span><i></i> CPU load (%)</span><span><i></i> Memory usage (%)</span></div>
+  </section>
+  <div class="split">
+    <section class="panel"><div class="panel-head"><div><h2>Processes</h2><p id="process-count">Top CPU and memory candidates</p></div><input id="search" placeholder="Search processes…" aria-label="Search processes"></div>
+      <div class="table-wrap"><table><thead><tr><th>Process</th><th>PID</th><th><button data-sort="cpu_percent">CPU ▾</button></th><th><button data-sort="memory_bytes">Memory</button></th></tr></thead><tbody id="process-rows"></tbody></table></div>
+    </section>
+    <section class="panel"><div class="panel-head"><div><h2>Anomaly events</h2><p>Rolling baseline detections</p></div></div><div id="events" class="events"><p class="empty">Waiting for telemetry.</p></div></section>
+  </div>
+</section>
+<section id="processes" hidden><section class="panel"><div class="panel-head"><div><h2>Process explorer</h2><p>Top CPU and memory candidates; CPU % is per logical CPU.</p></div><input id="search-all" placeholder="Search name or PID…" aria-label="Search process explorer"></div><div class="table-wrap"><table><thead><tr><th>Name</th><th>PID</th><th><button data-sort="cpu_percent">CPU ▾</button></th><th><button data-sort="memory_bytes">Memory</button></th><th>Disk read</th><th>Disk write</th></tr></thead><tbody id="all-process-rows"></tbody></table></div></section>
+<section class="panel volumes"><div class="panel-head"><div><h2>Storage volumes</h2><p>Space occupied and available</p></div></div><div id="volume-list"></div></section></section>
+<section id="sessions" hidden><section class="panel"><div class="panel-head"><div><h2>Diagnostic sessions</h2><p>Record live samples or replay a local JSON Lines file.</p></div><button id="export-history">Export recent history</button></div><div class="session-box"><label for="import">Open recording (.jsonl)</label><input id="import" type="file" accept=".jsonl,application/json,text/plain"><p>Recordings are read in this browser. Nothing is uploaded.</p><div id="session-summary"></div><button id="back-live" hidden>Return to live telemetry</button></div></section></section>
+<footer id="footer">Sample interval: 1s &nbsp; | &nbsp; Data stays local (no external transmission)</footer>
+</main></body></html>
