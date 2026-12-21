@@ -17,3 +17,10 @@ UTF-8 NDJSON, one complete Sample object per line. Each record includes schema_v
 ## Scope
 
 AEGIS 0.1 focuses on a usable cross-platform collector, stable data format, local dashboard, diagnostics and CI. It intentionally excludes privilege escalation, process termination, packet inspection, cloud uploads and invented performance claims. GPU, profiling and durable storage should be introduced as isolated adapters with hardware-specific tests.
+
+
+## Optional providers (0.2)
+
+A separate polling thread invokes NVIDIA's driver utility at five-second intervals; a three-second timeout prevents a stalled process from blocking system collection. GPU snapshots are independent of session schema v1 and are live only.
+
+The optional SQLite archive stores schema-v1 samples by timestamp, prunes expired records transactionally, and exposes a bounded replay endpoint. Storage errors are exposed in the status endpoint. The in-memory live buffer remains active even if a database write fails. The archive is disabled unless a path is supplied.

@@ -14,7 +14,7 @@ AEGIS is a local-first observability engine for Windows and Linux, designed to t
 
 ![AEGIS running on Linux CI](docs/aegis-live.png)
 
-*Actual dashboard capture from the browser integration test on a Linux CI runner. The values come from the running collector, not generated demo data.*
+*Actual dashboard capture from the 0.1.0 browser integration test on a Linux CI runner.*
 
 ## Quick start
 
@@ -39,11 +39,26 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | Network | Receive and transmit byte rates across visible interfaces |
 | Processes | Top CPU and memory candidates, PID, RSS and disk byte deltas |
 | Storage | Volume capacity and free space |
+| NVIDIA GPU | Optional live GPU utilization, VRAM and temperature via nvidia-smi |
+| SQLite archive | Opt-in persistent history with configurable retention and browser replay |
 | Anomalies | Rolling z-score with warm-up and minimum variance floors |
 | Dashboard | Live timeline, pause, window selection, process filters and sorting |
 | Diagnostics | JSON Lines recordings, local export and session import |
 | CLI | Live monitor, finite recording, streaming summary and benchmark |
 | Privacy | Loopback-only HTTP service with Host validation; no outbound telemetry |
+
+## New in 0.2.0
+
+Enable persistent history (off by default):
+
+```bash
+aegis serve --database aegis.db --retain-hours 24
+aegis gpu
+```
+
+Open **Processes** to inspect live NVIDIA telemetry and **Sessions** to replay up to the latest 3,600 archived CPU/RAM/network samples. NVIDIA telemetry is independent of historical samples and requires a working driver with `nvidia-smi` on PATH. Missing or unsupported sensors are explicitly identified; values are not simulated.
+
+The SQLite database remains local and can contain process names. Retention is 1–168 hours; expired samples are removed on each successful write. SQLite may retain freed pages for reuse rather than shrinking the file immediately.
 
 ## Architecture
 
@@ -97,7 +112,7 @@ CI builds and tests both Linux and Windows, runs a real sampling/record/replay/b
 - **Process CPU** can exceed 100% because the value represents percent of one logical CPU. Aggregate CPU is bounded to 0–100%.
 - **Network rates** use byte deltas divided by elapsed sample time. Virtual interfaces can be counted, so aggregate traffic is not unique internet throughput.
 - **Recordings** include local process names and resource usage. Treat exported files as diagnostic data; share them only after review.
-- GPU/VRAM, per-device disk throughput, long-term SQLite retention, native desktop packaging, and profiler integrations are planned rather than represented as completed functionality.
+- AMD/Intel GPU support, GPU history, per-device disk throughput, native desktop packaging and profiler integrations remain planned. Physical NVIDIA hardware validation requires a real NVIDIA-enabled machine; CI tests parsing and endpoint behavior.
 
 See [architecture and tradeoffs](docs/architecture.md) and [contribution guide](CONTRIBUTING.md).
 

@@ -8,3 +8,4 @@ main{padding:18px 20px 24px;min-width:0}header{display:flex;align-items:center;j
 @media(min-width:1200px) and (min-height:950px){.timeline canvas{height:245px}.split .panel{min-height:350px}.metric{min-height:130px}}
 
 @media(max-width:760px){.split .panel{min-height:0}.events .empty{padding:10px 0}.metric strong{letter-spacing:-.4px}}
+#gpu-panel{margin-bottom:16px} .gpu-row{margin-bottom:10px} .session-box hr{border:0;border-top:1px solid var(--border,#243743);margin:18px 0}.session-box h2{font-size:15px;margin:0 0 8px}#archive-load:disabled{opacity:.5;cursor:not-allowed}

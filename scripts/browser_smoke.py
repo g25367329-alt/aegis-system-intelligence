@@ -3,6 +3,7 @@ import json
 import pathlib
 import subprocess
 import time
+import tempfile
 import urllib.request
 from playwright.sync_api import sync_playwright
 
@@ -11,7 +12,8 @@ out = root / "qa"
 out.mkdir(exist_ok=True)
 port = 18766
 base = f"http://127.0.0.1:{port}"
-process = subprocess.Popen([str(root / "target/release/aegis"), "serve", "--port", str(port)])
+tmp = tempfile.TemporaryDirectory()
+process = subprocess.Popen([str(root / "target/release/aegis"), "serve", "--port", str(port), "--database", str(pathlib.Path(tmp.name) / "browser.db")])
 try:
     for _ in range(60):
         try:
@@ -44,8 +46,14 @@ try:
         assert "samples" in page.locator("#timeline-subtitle").inner_text()
         page.get_by_role("button", name="Processes", exact=True).click()
         assert page.locator("#all-process-rows tr").count() > 0
+        assert page.locator("#gpu-panel").is_visible()
         page.locator("#processes button[data-sort='memory_bytes']").click()
         assert "▾" in page.locator("#processes button[data-sort='memory_bytes']").inner_text()
+        page.get_by_role("button", name="Sessions", exact=True).click()
+        page.locator("#archive-load").click(timeout=15000)
+        page.get_by_text("Local session replay", exact=True).wait_for()
+        page.get_by_role("button", name="Sessions", exact=True).click()
+        page.locator("#back-live").click()
         page.get_by_role("button", name="Sessions", exact=True).click()
         with page.expect_download() as downloaded:
             page.locator("#export-history").click()
@@ -77,3 +85,4 @@ try:
 finally:
     process.terminate()
     process.wait(timeout=10)
+    tmp.cleanup()

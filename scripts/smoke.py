@@ -4,12 +4,15 @@ import pathlib
 import subprocess
 import sys
 import time
+import tempfile
 import urllib.request
 import urllib.error
 
 exe = pathlib.Path("target/release/aegis" + (".exe" if sys.platform == "win32" else "")).resolve()
 base = "http://127.0.0.1:18765"
-proc = subprocess.Popen([str(exe), "serve", "--port", "18765"])
+tmp = tempfile.TemporaryDirectory()
+database = pathlib.Path(tmp.name) / "history.db"
+proc = subprocess.Popen([str(exe), "serve", "--port", "18765", "--database", str(database)])
 try:
     for _ in range(40):
         try:
@@ -36,7 +39,25 @@ try:
         assert e.code == 403
     else:
         raise AssertionError("invalid Host was accepted")
+    with urllib.request.urlopen(base + "/api/gpu") as r:
+        gpu = json.load(r)
+        assert gpu["status"] in ("initializing", "ok", "unavailable", "no_devices", "error", "timeout")
+        assert isinstance(gpu["devices"], list)
+    with urllib.request.urlopen(base + "/api/storage") as r:
+        storage = json.load(r)
+        assert storage["status"] == "ok" and storage["samples"] >= 1
+    with urllib.request.urlopen(base + "/api/archive") as r:
+        archived = json.load(r)
+        assert archived and archived[-1]["schema_version"] == 1
+    print("PASS: SQLite history and NVIDIA status")
     print("PASS: live samples, UI assets, loopback Host validation")
 finally:
     proc.terminate()
     proc.wait(timeout=10)
+
+    assert database.exists()
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT COUNT(*) FROM samples").fetchone()[0] >= 1
+    tmp.cleanup()

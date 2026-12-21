@@ -124,10 +124,48 @@ $("import").addEventListener("change",async e=>{
   try{if(file.size>32*1024*1024)throw new Error("Recording exceeds 32 MiB browser limit");
     const lines=(await file.text()).split(/\r?\n/).filter(x=>x.trim());const samples=lines.map((l,i)=>{const s=JSON.parse(l);if(!valid(s))throw new Error("Invalid sample at line "+(i+1));return s;});
     if(!samples.length)throw new Error("Empty recording");
-    if(state.recording)stopRecording();state.replay=samples.sort((a,b)=>a.timestamp_ms-b.timestamp_ms);$("record").disabled=true;$("pause").disabled=true;$("back-live").hidden=false;
-    const peak=Math.max(...samples.map(s=>s.cpu_percent));$("session-summary").textContent=samples.length+" samples · peak CPU "+fmt(peak)+"% · "+new Date(samples[0].timestamp_ms).toLocaleString();
-    status("Local session replay","");flash("Recording loaded. Overview shows the final sample and selected history window.");showView("overview");
+    openReplay(samples);
   }catch(err){flash("Unable to open recording: "+err.message);}
 });
 $("back-live").addEventListener("click",()=>{state.replay=null;state.paused=false;state.shown=state.live;$("pause").textContent="Ⅱ Pause";$("record").disabled=false;$("pause").disabled=false;$("back-live").hidden=true;$("session-summary").textContent="";showView("overview");});
-window.addEventListener("resize",render);render();poll();
+
+function openReplay(samples) {
+    if(state.recording)stopRecording();state.replay=samples.sort((a,b)=>a.timestamp_ms-b.timestamp_ms);$("record").disabled=true;$("pause").disabled=true;$("back-live").hidden=false;
+    const peak=samples.reduce((m,s)=>Math.max(m,s.cpu_percent),0);$("session-summary").textContent=samples.length+" samples · peak CPU "+fmt(peak)+"% · "+new Date(samples[0].timestamp_ms).toLocaleString();
+    status("Local session replay","");flash("Recording loaded. Overview shows the final sample and selected history window.");showView("overview");
+}
+async function refreshHardware() {
+  try {
+    const response=await fetch("/api/gpu",{cache:"no-store"});
+    if(!response.ok)throw new Error("GPU unavailable");
+    const g=await response.json(), root=$("gpu-devices");root.replaceChildren();
+    const stale=Date.now()-g.timestamp_ms>15000;
+    $("gpu-status").textContent=state.replay?"Live hardware (not part of replay)":stale?"Telemetry stale":({ok:"Live NVIDIA telemetry",initializing:"Detecting hardware…",unavailable:"NVIDIA driver utility not found",no_devices:"No NVIDIA GPU detected",timeout:"GPU query timed out",error:"GPU query failed"}[g.status]||"Unknown status");
+    if(stale||g.status!=="ok")return;
+    const value=(n,unit)=>Number.isFinite(n)?n+unit:"—";
+    for(const d of g.devices){
+      const row=document.createElement("div");row.className="volume gpu-row";
+      const title=document.createElement("strong"), stats=document.createElement("p");
+      title.textContent="GPU "+d.index+" · "+d.name;
+      stats.textContent="Load "+value(d.utilization_percent,"%")+" · VRAM "+value(d.memory_used_mib," MiB")+" / "+value(d.memory_total_mib," MiB")+" · "+value(d.temperature_c," °C");
+      row.append(title,stats);
+      if(Number.isFinite(d.memory_used_mib)&&d.memory_total_mib>0){const bar=document.createElement("progress");bar.max=d.memory_total_mib;bar.value=d.memory_used_mib;bar.setAttribute("aria-label","GPU memory used");row.append(bar);}
+      root.append(row);
+    }
+  } catch(e) {$("gpu-status").textContent="GPU telemetry unavailable";$("gpu-devices").replaceChildren();}
+}
+async function refreshArchive(){
+  try{
+    const r=await fetch("/api/storage",{cache:"no-store"});if(!r.ok)throw new Error("HTTP error");
+    const a=await r.json();$("archive-status").textContent=a.status==="ok"?a.samples+" samples stored · "+a.retain_hours+"h retention":a.status==="disabled"?"Disabled. Start AEGIS with --database aegis.db to enable.":"Archive unavailable or write failed.";
+    $("archive-load").disabled=a.status!=="ok"||!a.samples;
+  }catch(e){$("archive-status").textContent="Archive status unavailable";$("archive-load").disabled=true;}
+}
+$("archive-load").addEventListener("click",async()=>{
+  try{const r=await fetch("/api/archive",{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);
+    const samples=await r.json();if(!Array.isArray(samples)||!samples.length||!samples.every(valid))throw new Error("No valid archive samples");
+    openReplay(samples);
+  }catch(e){flash("Unable to replay archive: "+e.message);}
+});
+async function pollExtras(){await Promise.all([refreshHardware(),refreshArchive()]);setTimeout(pollExtras,5000);}
+window.addEventListener("resize",render);render();poll();pollExtras();

@@ -1,4 +1,4 @@
-use aegis::{collector::Collector, model::Sample, session};
+use aegis::{archive::Archive, collector::Collector, gpu, model::Sample, session};
 use clap::{Parser, Subcommand};
 use std::{
     collections::VecDeque,
@@ -45,7 +45,15 @@ enum Command {
     Serve {
         #[arg(long, default_value_t = 8765, value_parser = clap::value_parser!(u16).range(1..))]
         port: u16,
+        /// Optional local SQLite database. Disabled by default.
+        #[arg(long)]
+        database: Option<PathBuf>,
+        /// Number of hours of samples to retain in SQLite.
+        #[arg(long, default_value_t = 24, value_parser = clap::value_parser!(u64).range(1..=168))]
+        retain_hours: u64,
     },
+    /// Query optional NVIDIA hardware telemetry as JSON.
+    Gpu,
     /// Measure collector cost; results are from this machine, not a fixture.
     Benchmark {
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(2..=1000))]
@@ -81,7 +89,8 @@ fn main() -> Result<()> {
             let summary = session::summarize(BufReader::new(File::open(input)?))?;
             println!("{}", serde_json::to_string_pretty(&summary)?);
         }
-        Command::Serve { port } => serve(port)?,
+        Command::Serve { port, database, retain_hours } => serve(port, database, retain_hours)?,
+        Command::Gpu => println!("{}", serde_json::to_string_pretty(&gpu::query())?),
         Command::Benchmark { samples } => {
             let mut c = Collector::new(30);
             let mut durations = Vec::new();
@@ -119,15 +128,32 @@ fn print_sample(s: &Sample, interactive: bool) -> Result<()> {
     Ok(())
 }
 
-fn serve(port: u16) -> Result<()> {
+fn serve(port: u16, database: Option<PathBuf>, retain_hours: u64) -> Result<()> {
     let server = Server::http(("127.0.0.1", port))?;
     let history = Arc::new(Mutex::new(VecDeque::<Sample>::with_capacity(300)));
+    let archive = Arc::new(Mutex::new(database.as_ref().map(|p| Archive::open(p, retain_hours)).transpose()?));
+    let archive_error = Arc::new(Mutex::new(false));
+    let archive_worker = Arc::clone(&archive);
+    let error_worker = Arc::clone(&archive_error);
+    let gpu_state = Arc::new(Mutex::new(gpu::Snapshot::status("initializing")));
+    let gpu_worker = Arc::clone(&gpu_state);
+    thread::spawn(move || loop {
+        let snapshot = gpu::query();
+        if let Ok(mut state) = gpu_worker.lock() { *state = snapshot; } else { break; }
+        thread::sleep(Duration::from_secs(5));
+    });
     let worker = Arc::clone(&history);
     thread::spawn(move || {
         let mut c = Collector::new(30);
         loop {
             thread::sleep(Duration::from_secs(1));
             let sample = c.sample();
+            if let Ok(mut storage) = archive_worker.lock() {
+                if let Some(db) = storage.as_mut() {
+                    let failed = db.write(&sample).is_err();
+                    if let Ok(mut flag) = error_worker.lock() { *flag = failed; }
+                }
+            }
             let Ok(mut h) = worker.lock() else { break; };
             if h.len() >= 300 { h.pop_front(); }
             h.push_back(sample);
@@ -160,6 +186,27 @@ fn serve(port: u16) -> Result<()> {
                             (200, "application/json", serde_json::to_string(&delta)?)
                         }
                         Err(_) => (400, "text/plain", "Invalid timestamp".to_string()),
+                    }
+                }
+                "/api/gpu" => {
+                    let g = gpu_state.lock().map_err(|_| std::io::Error::other("GPU worker unavailable"))?;
+                    (200, "application/json", serde_json::to_string(&*g)?)
+                }
+                "/api/storage" => {
+                    let a = archive.lock().map_err(|_| std::io::Error::other("archive unavailable"))?;
+                    let failed = *archive_error.lock().map_err(|_| std::io::Error::other("archive unavailable"))?;
+                    let count = a.as_ref().and_then(|db| db.count().ok());
+                    let status = if a.is_none() { "disabled" } else if failed || count.is_none() { "error" } else { "ok" };
+                    (200, "application/json", serde_json::json!({"status":status,"samples":count,"retain_hours":retain_hours}).to_string())
+                }
+                "/api/archive" => {
+                    let a = archive.lock().map_err(|_| std::io::Error::other("archive unavailable"))?;
+                    match a.as_ref() {
+                        None => (409, "application/json", "{\"error\":\"archive disabled\"}".to_string()),
+                        Some(db) => match db.latest(3600) {
+                            Ok(samples) => (200, "application/json", serde_json::to_string(&samples)?),
+                            Err(_) => (503, "application/json", "{\"error\":\"archive unavailable\"}".to_string()),
+                        }
                     }
                 }
                 "/health" => (200, "application/json", "{\"status\":\"ok\"}".to_string()),
