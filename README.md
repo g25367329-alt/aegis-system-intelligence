@@ -63,8 +63,9 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | CLI | Live monitor, finite recording, streaming summary and benchmark |
 | Privacy | Loopback-only HTTP service with Host validation; no outbound telemetry |
 
-## Incident intelligence 0.6.0
+## Incident intelligence 0.6.1
 
+- **Native typography:** embedded Inter regular and bold (SIL OFL; license in assets), themed controls and chart hover details.
 - **Incident desk:** rolling CPU/RAM timeline, CPU P95, peak observations, anomaly event detail and live PID profiling.
 - **Capture lab:** save the displayed window, or independently record 30, 60 or 120 samples for baseline and incident. Freezing the screen does not stop recording.
 - **Compare:** measured changes in CPU P95, peak CPU and peak RAM; incident process candidates ranked by observed peak CPU.

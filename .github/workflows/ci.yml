@@ -144,10 +144,10 @@ jobs:
       - name: Package
         run: |
           chmod +x dist/linux/aegis dist/linux/aegis-desktop
-          cp LICENSE README.md dist/linux/
-          cp LICENSE README.md dist/windows/
-          tar -czf aegis-linux-x86_64.tar.gz -C dist/linux aegis aegis-desktop LICENSE README.md
-          (cd dist/windows && zip ../../aegis-windows-x86_64.zip aegis.exe aegis-desktop.exe LICENSE README.md)
+          cp LICENSE README.md assets/INTER-OFL.txt dist/linux/
+          cp LICENSE README.md assets/INTER-OFL.txt dist/windows/
+          tar -czf aegis-linux-x86_64.tar.gz -C dist/linux aegis aegis-desktop LICENSE README.md INTER-OFL.txt
+          (cd dist/windows && zip ../../aegis-windows-x86_64.zip aegis.exe aegis-desktop.exe LICENSE README.md INTER-OFL.txt)
           sha256sum aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip > SHA256SUMS.txt
       - name: Publish
         env:

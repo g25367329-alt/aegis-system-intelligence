@@ -46,20 +46,33 @@ struct Desktop {
 impl Desktop {
     fn new(cc: &eframe::CreationContext<'_>, smoke: bool, passed: Arc<AtomicBool>) -> Self {
         cc.egui_ctx.set_theme(egui::Theme::Dark);
+        let mut fonts=egui::FontDefinitions::default();
+        fonts.font_data.insert("Inter".into(),egui::FontData::from_static(include_bytes!("../../assets/inter-regular.ttf")).into());
+        fonts.font_data.insert("Inter Bold".into(),egui::FontData::from_static(include_bytes!("../../assets/inter-bold.ttf")).into());
+        fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0,"Inter".into());
+        fonts.families.insert(egui::FontFamily::Name("Inter Bold".into()),vec!["Inter Bold".into(),"Inter".into()]);
+        cc.egui_ctx.set_fonts(fonts);
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = BG;
         visuals.window_fill = SURFACE;
         visuals.extreme_bg_color = BG;
         visuals.faint_bg_color = Color32::from_rgb(21,32,46);
         visuals.widgets.inactive.bg_fill = SURFACE;
+        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(28,41,57);
+        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.,LINE);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
+        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(38,65,75);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
+        visuals.widgets.active.weak_bg_fill = Color32::from_rgb(31,83,77);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
         visuals.widgets.hovered.bg_fill = Color32::from_rgb(34,50,66);
         visuals.widgets.active.bg_fill = Color32::from_rgb(31,83,77);
         visuals.override_text_color = Some(Color32::from_rgb(227, 237, 243));
         visuals.selection.bg_fill = Color32::from_rgb(18, 91, 80);
         cc.egui_ctx.set_visuals(visuals);
         let mut style = (*cc.egui_ctx.style()).clone();
-        style.spacing.item_spacing = egui::vec2(12., 9.);
-        style.spacing.button_padding = egui::vec2(12.,8.);
+        style.spacing.item_spacing = egui::vec2(10., 6.);
+        style.spacing.button_padding = egui::vec2(11.,6.);
         style.spacing.combo_width = 180.;
         style.text_styles.insert(egui::TextStyle::Body,egui::FontId::proportional(14.));
         style.text_styles.insert(egui::TextStyle::Button,egui::FontId::proportional(14.));
@@ -100,16 +113,19 @@ impl Desktop {
 }
 fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::default().fill(SURFACE).stroke(egui::Stroke::new(1.,LINE))
-        .corner_radius(10).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+        .corner_radius(10).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         content(ui);
     });
+}
+fn bold(text:impl Into<String>,size:f32)->RichText{
+    RichText::new(text).size(size).family(egui::FontFamily::Name("Inter Bold".into()))
 }
 fn label(ui: &mut egui::Ui, text: &str) { ui.label(RichText::new(text).color(MUTED).size(12.)); }
 fn metric(ui: &mut egui::Ui, name: &str, value: &str, detail: &str, percent: Option<f32>, color: Color32) {
     card(ui, |ui| {
         label(ui,name);
-        ui.label(RichText::new(value).color(TEXT).size(31.).strong());
+        ui.label(bold(value,30.).color(TEXT));
         ui.label(RichText::new(detail).color(MUTED).size(12.));
         ui.add_space(6.);
         if let Some(p) = percent {
@@ -122,13 +138,13 @@ fn gib(n:u64) -> String { format!("{:.1} GiB", n as f64/1073741824.) }
 fn graph(ui: &mut egui::Ui, history: &[Sample]) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Resource timeline").size(17.).strong());
+            ui.label(bold("Resource timeline",17.));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
                 ui.label(RichText::new("RAM").color(BLUE)); ui.label(RichText::new("CPU").color(MINT));
             });
         });
         label(ui,"Observed window · 0–100%");
-        let (outer, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(),155.),egui::Sense::hover());
+        let (outer, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(),137.),egui::Sense::hover());
         let rect=egui::Rect::from_min_max(outer.min+egui::vec2(42.,8.),outer.max-egui::vec2(5.,22.));
         let p=ui.painter_at(outer);
         for i in 0..=4 {
@@ -146,6 +162,22 @@ fn graph(ui: &mut egui::Ui, history: &[Sample]) {
             }).collect();
             if pts.len()>1 { p.add(egui::Shape::line(pts,egui::Stroke::new(2.,color))); }
         }
+        for (i,s) in samples.iter().enumerate(){
+            if !s.events.is_empty(){
+                let x=rect.left()+rect.width()*i as f32/(count.saturating_sub(1).max(1) as f32);
+                p.circle_filled(egui::pos2(x,rect.top()+8.),3.5,Color32::from_rgb(255,185,108));
+            }
+        }
+        if let Some(pos)=response.hover_pos().filter(|pos|rect.contains(*pos)) {
+            if count>0{
+                let i=(((pos.x-rect.left())/rect.width())*(count.saturating_sub(1) as f32)).round() as usize;
+                if let Some(s)=samples.get(i){
+                    let x=rect.left()+rect.width()*i as f32/count.saturating_sub(1).max(1) as f32;
+                    p.line_segment([egui::pos2(x,rect.top()),egui::pos2(x,rect.bottom())],egui::Stroke::new(1.,MUTED));
+                    response.on_hover_text(format!("CPU {:.1}% · RAM {:.1}% · {} events",s.cpu_percent,s.memory_percent(),s.events.len()));
+                }
+            }
+        }
         p.text(egui::pos2(rect.left(),outer.bottom()),egui::Align2::LEFT_BOTTOM,format!("{} samples",count),egui::FontId::proportional(11.),MUTED);
         p.text(egui::pos2(rect.right(),outer.bottom()),egui::Align2::RIGHT_BOTTOM,"Latest",egui::FontId::proportional(11.),MUTED);
     });
@@ -153,7 +185,7 @@ fn graph(ui: &mut egui::Ui, history: &[Sample]) {
 fn pressure(ui: &mut egui::Ui, history:&[Sample]) {
     let report=diagnosis::analyze(history);
     card(ui,|ui|{
-        ui.label(RichText::new("Pressure indicators").size(17.).strong());
+        ui.label(bold("Pressure indicators",17.));
         if report.findings.is_empty() {
             ui.label(RichText::new(if report.status=="warming_up" {"Collecting baseline"} else {"No sustained pressure detected"}).color(MINT).size(17.));
         }
@@ -172,7 +204,7 @@ fn hardware(ui:&mut egui::Ui, s:&Sample) {
         metric(&mut cols[2],"NETWORK RX",&format!("{:.1} KiB/s",s.network_rx_bps/1024.),&format!("TX {:.1} KiB/s",s.network_tx_bps/1024.),None,MINT);
     });
     card(ui,|ui|{
-        ui.label(RichText::new("Graphics devices").size(17.).strong());
+        ui.label(bold("Graphics devices",17.));
         match &s.gpu {
             Some(g) if !g.devices.is_empty() => {
                 for d in &g.devices {
@@ -192,7 +224,7 @@ fn hardware(ui:&mut egui::Ui, s:&Sample) {
         label(ui,"NVIDIA driver telemetry is polled in the background.");
     });
     card(ui, |ui|{
-        ui.label(RichText::new("Storage volumes").size(17.).strong());
+        ui.label(bold("Storage volumes",17.));
         for v in &s.volumes {
             let used=v.total_bytes.saturating_sub(v.available_bytes);
             ui.label(format!("{}    {} free of {}",v.name,gib(v.available_bytes),gib(v.total_bytes)));
@@ -227,9 +259,10 @@ impl eframe::App for Desktop {
             .frame(egui::Frame::default().fill(Color32::from_rgb(13,21,32)).inner_margin(egui::Margin::same(16)))
             .show(ctx, |ui| {
                 ui.add_space(8.);
-                ui.label(RichText::new("AEGIS").size(32.).strong().color(MINT));
+                ui.label(bold("AEGIS",32.).color(MINT));
                 label(ui,"SYSTEM INTELLIGENCE");
-                ui.add_space(34.);
+                ui.add_space(26.);
+                label(ui,"WORKSPACE");
                 for page in [Page::Overview,Page::Sessions,Page::Processes,Page::Hardware] {
                     let chosen=self.page==page;
                     let text=RichText::new(page.title()).size(15.).color(if chosen {MINT} else {TEXT});
@@ -238,12 +271,12 @@ impl eframe::App for Desktop {
                         .stroke(egui::Stroke::new(1.,if chosen {LINE} else {Color32::TRANSPARENT}))).clicked() {self.page=page;}
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    label(ui,"v0.6.0 · Incident intelligence");ui.label(RichText::new(if self.paused {"DISPLAY PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
+                    label(ui,"v0.6.1 · Incident intelligence");ui.label(RichText::new(if self.paused {"DISPLAY PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
                 });
             });
         egui::CentralPanel::default().frame(egui::Frame::default().fill(BG).inner_margin(egui::Margin::same(20))).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(self.page.title()).size(28.).strong());
+                ui.label(bold(self.page.title(),28.));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(if self.paused {"Resume view"} else {"Freeze view"}).clicked(){self.paused=!self.paused;}
                     ui.label(RichText::new(if self.paused {"PAUSED"} else {"LIVE"}).color(MINT).size(13.));
@@ -260,7 +293,7 @@ impl eframe::App for Desktop {
                         card(ui,|ui|{
                             ui.horizontal(|ui|{
                                 ui.vertical(|ui|{
-                                    ui.label(RichText::new("Rolling evidence window").color(MINT).size(18.).strong());
+                                    ui.label(bold("Rolling evidence window",18.).color(MINT));
                                     label(ui,&format!("{} samples · {:.1}s observed · local only",evidence.samples,evidence.duration_ms as f64/1000.));
                                 });
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
@@ -283,7 +316,7 @@ impl eframe::App for Desktop {
                         graph(ui,history);
                         ui.columns(2,|cols|{
                             card(&mut cols[0],|ui|{
-                                ui.label(RichText::new("Evidence at peak CPU").size(17.).strong());
+                                ui.label(bold("Evidence at peak CPU",17.));
                                 label(ui,"Observed CPU-ranked processes · select to profile live PID");
                                 if evidence.peak_processes.is_empty(){label(ui,"No process observations available");}
                                 for p in &evidence.peak_processes{
@@ -295,7 +328,7 @@ impl eframe::App for Desktop {
                                 label(ui,"Per-core CPU values; correlation, not causation.");
                             });
                             card(&mut cols[1],|ui|{
-                                ui.label(RichText::new("Anomaly timeline").size(17.).strong());
+                                ui.label(bold("Anomaly timeline",17.));
                                 label(ui,"Select an event to inspect the recorded sample");
                                 let mut count=0;
                                 for sample in history.iter().rev(){
@@ -318,7 +351,7 @@ impl eframe::App for Desktop {
                     Page::Hardware=>hardware(ui,s),
                     Page::Sessions=>{
                         card(ui,|ui|{
-                            ui.label(RichText::new("Compare two measured windows").size(21.).strong());
+                            ui.label(bold("Compare two measured windows",21.));
                             label(ui,"Capture normal operation, reproduce the issue, then capture the incident. Recording continues while the display is frozen.");
                             ui.horizontal(|ui|{
                                 ui.label("Recording length");
@@ -336,7 +369,7 @@ impl eframe::App for Desktop {
                         ui.columns(2,|cols|{
                             for (i,(slot,name,samples)) in [(Slot::Baseline,"Baseline",&lab.baseline),(Slot::Incident,"Incident",&lab.incident)].into_iter().enumerate(){
                                 card(&mut cols[i],|ui|{
-                                    ui.label(RichText::new(name).color(if i==0{BLUE}else{MINT}).size(20.).strong());
+                                    ui.label(bold(name,20.).color(if i==0{BLUE}else{MINT}));
                                     let e=investigation::analyze(samples);
                                     label(ui,&format!("{} samples · {:.1}s",e.samples,e.duration_ms as f64/1000.));
                                     ui.horizontal(|ui|{
@@ -351,7 +384,7 @@ impl eframe::App for Desktop {
                         });
                         let a=investigation::analyze(&lab.baseline);let b=investigation::analyze(&lab.incident);
                         card(ui,|ui|{
-                            ui.label(RichText::new("Before / after").size(18.).strong());
+                            ui.label(bold("Before / after",18.));
                             egui::Grid::new("comparison").striped(true).min_col_width(105.).spacing([14.,8.]).show(ui,|ui|{
                                 for h in ["Metric","Baseline","Incident","Change"]{ui.label(RichText::new(h).color(MUTED));}ui.end_row();
                                 for (name,x,y) in [("CPU P95",a.cpu_p95,b.cpu_p95),("CPU peak",a.cpu_peak,b.cpu_peak),("RAM peak",a.ram_peak,b.ram_peak)]{
@@ -361,16 +394,7 @@ impl eframe::App for Desktop {
                             label(ui,"Percentage-point differences, not proof of optimization or causation.");
                         });
                         card(ui,|ui|{
-                            ui.label(RichText::new("Incident evidence / candidate ranking").size(18.).strong());
-                            label(ui,"Only observed top CPU/RAM processes are ranked; PID reuse within a recording may conflate observations.");
-                            if b.candidates.is_empty(){label(ui,"Capture an incident to populate the ranking.");}
-                            egui::Grid::new("incident_candidates").striped(true).spacing([14.,6.]).show(ui,|ui|{
-                                for h in ["Process / PID","Peak CPU","Peak RSS","Observed samples"]{ui.label(RichText::new(h).color(MUTED));}ui.end_row();
-                                for p in b.candidates.iter().take(5){ui.label(format!("{} / {}",p.name,p.pid));ui.label(format!("{:.1}%",p.peak_cpu));ui.label(mib(p.peak_rss));ui.label(format!("{} / {}",p.appearances,b.samples));ui.end_row();}
-                            });
-                        });
-                        card(ui,|ui|{
-                            ui.label(RichText::new("Report export").size(18.).strong());
+                            ui.label(bold("Report export",18.));
                             label(ui,"Markdown summary + JSON evidence + both raw JSONL recordings");
                             ui.add(egui::TextEdit::singleline(&mut self.report_dir).desired_width(ui.available_width()));
                             if ui.add_enabled(!lab.baseline.is_empty()&&!lab.incident.is_empty(),egui::Button::new("Export investigation")).clicked() {
@@ -378,10 +402,19 @@ impl eframe::App for Desktop {
                             }
                             if !self.export_status.is_empty(){ui.label(&self.export_status);}
                         });
+                        card(ui,|ui|{
+                            ui.label(bold("Incident evidence / candidate ranking",18.));
+                            label(ui,"Only observed top CPU/RAM processes are ranked; PID reuse within a recording may conflate observations.");
+                            if b.candidates.is_empty(){label(ui,"Capture an incident to populate the ranking.");}
+                            egui::Grid::new("incident_candidates").striped(true).spacing([14.,6.]).show(ui,|ui|{
+                                for h in ["Process / PID","Peak CPU","Peak RSS","Observed samples"]{ui.label(RichText::new(h).color(MUTED));}ui.end_row();
+                                for p in b.candidates.iter().take(5){ui.label(format!("{} / {}",p.name,p.pid));ui.label(format!("{:.1}%",p.peak_cpu));ui.label(mib(p.peak_rss));ui.label(format!("{} / {}",p.appearances,b.samples));ui.end_row();}
+                            });
+                        });
                     },
                     Page::Processes=>{
                         card(ui,|ui|{
-                            ui.label(RichText::new("Process inspector").size(17.).strong());
+                            ui.label(bold("Process inspector",17.));
                             if let Some(p)=self.shown.profile.as_ref(){
                                 ui.horizontal(|ui|{
                                     ui.label(format!("{} / PID {}",p.name.as_deref().unwrap_or("Unavailable"),p.pid));
@@ -408,7 +441,7 @@ impl eframe::App for Desktop {
                                     for h in ["Process","PID","CPU %","RAM","Read","Write"]{ui.label(RichText::new(h).color(MUTED).strong());}ui.end_row();
                                     for p in rows {
                                         let chosen=self.selected.load(Ordering::Relaxed)==p.pid;
-                                        if ui.add_sized([190.,28.],egui::Button::new(&p.name).selected(chosen)).clicked(){self.selected.store(p.pid,Ordering::Relaxed);}
+                                        if ui.add_sized([190.,28.],egui::Button::new(&p.name).selected(chosen).frame(chosen)).clicked(){self.selected.store(p.pid,Ordering::Relaxed);}
                                         ui.monospace(p.pid.to_string());ui.label(RichText::new(format!("{:.1}",p.cpu_percent)).color(MINT));ui.label(mib(p.memory_bytes));
                                         ui.label(mib(p.read_bytes));ui.label(mib(p.written_bytes));ui.end_row();
                                     }
