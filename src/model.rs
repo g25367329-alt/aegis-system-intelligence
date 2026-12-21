@@ -41,6 +41,8 @@ pub struct Sample {
     pub process_count: usize,
     pub processes: Vec<Process>,
     pub volumes: Vec<Volume>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<crate::gpu::Snapshot>,
     pub events: Vec<Event>,
 }
 

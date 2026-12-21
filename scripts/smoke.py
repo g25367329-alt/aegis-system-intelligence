@@ -30,6 +30,7 @@ try:
     assert 0 <= s["cpu_percent"] <= 100
     assert s["memory_total_bytes"] > 0
     assert s["schema_version"] == 1
+    assert "gpu" in s and "status" in s["gpu"]
     assert isinstance(s["processes"], list)
     for endpoint, expected in [("/", b"AEGIS"), ("/app.js", b"/api/samples"), ("/style.css", b"--bg")]:
         with urllib.request.urlopen(base + endpoint, timeout=3) as r:
@@ -50,6 +51,7 @@ try:
     with urllib.request.urlopen(base + "/api/archive") as r:
         archived = json.load(r)
         assert archived and archived[-1]["schema_version"] == 1
+        assert archived[0]["gpu"]["status"]
     with urllib.request.urlopen(base + "/api/diagnostics") as r:
         d = json.load(r)
         assert d["status"] in ("warming_up", "no_rule_triggered", "indicators_detected")

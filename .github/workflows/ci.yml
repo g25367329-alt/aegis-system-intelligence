@@ -23,6 +23,7 @@ jobs:
       - run: cargo run --release -- watch --samples 1 --interval-ms 300
       - run: cargo run --release -- record --samples 2 --interval-ms 300 --output smoke.jsonl
       - run: cargo run --release -- replay smoke.jsonl
+      - run: cargo run --release -- compare smoke.jsonl smoke.jsonl
       - run: cargo run --release -- benchmark --samples 5
       - name: Web API smoke test
         run: python scripts/smoke.py
@@ -136,5 +137,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt
           else
-            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Desktop & Process Intelligence" --notes "Native Rust desktop, targeted PID profiling and live pressure indicators. Windows/Linux build and runtime checks must pass before packaging. See README for scope and limitations."
+            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Session comparison & GPU history" --notes "Compare JSONL recordings in Sessions or with aegis compare baseline.jsonl candidate.jsonl. Review NVIDIA history and sustained GPU or VRAM pressure. Desktop now shows GPU telemetry, RX and TX labels, and per-process I/O. Live NVIDIA readings require nvidia-smi. GPU replay tests use fixtures."
           fi

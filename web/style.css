@@ -11,3 +11,4 @@ main{padding:18px 20px 24px;min-width:0}header{display:flex;align-items:center;j
 #gpu-panel{margin-bottom:16px} .gpu-row{margin-bottom:10px} .session-box hr{border:0;border-top:1px solid var(--border,#243743);margin:18px 0}.session-box h2{font-size:15px;margin:0 0 8px}#archive-load:disabled{opacity:.5;cursor:not-allowed}
 
 .diagnostic-finding{border-left:3px solid #ffb96c;padding:10px 12px;margin:10px 0;background:#162329}.diagnostic-finding strong{color:#ffb96c}.diagnostic-finding p{font-size:13px;margin:6px 0;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin:16px 0}.pair label{display:grid;gap:8px;min-width:0}.pair input{width:100%}#comparison{margin-top:14px}.gpu-chart{display:block;width:100%;height:84px}

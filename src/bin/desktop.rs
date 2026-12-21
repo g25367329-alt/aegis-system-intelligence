@@ -35,12 +35,14 @@ impl Desktop {
         let selected = Arc::new(AtomicU32::new(if smoke { std::process::id() } else { 0 }));
         let (worker, target) = (data.clone(), selected.clone());
         std::thread::spawn(move || {
+            let graphics = aegis::gpu::monitor();
             let mut collector = Collector::new(30);
             let mut profiler: Option<Profiler> = None;
             let mut current = 0;
             loop {
                 std::thread::sleep(Duration::from_secs(1));
-                let sample = collector.sample();
+                let mut sample = collector.sample();
+                sample.gpu = aegis::gpu::read(&graphics,sample.timestamp_ms);
                 let pid = target.load(Ordering::Relaxed);
                 if pid != current {
                     current = pid;
@@ -57,8 +59,8 @@ impl Desktop {
     }
 }
 fn metric(ui: &mut egui::Ui, name: &str, value: String, percent: f32, points: &[f32]) {
-    ui.group(|ui| {
-        ui.set_min_width(210.);
+    egui::Frame::group(ui.style()).fill(Color32::from_rgb(16, 30, 42)).inner_margin(12).show(ui, |ui| {
+        ui.set_min_width(180.);
         ui.label(RichText::new(name).color(MUTED).size(15.));
         ui.label(RichText::new(value).size(29.).strong());
         ui.add(egui::ProgressBar::new(percent.clamp(0.,1.)).fill(MINT));
@@ -82,8 +84,8 @@ impl eframe::App for Desktop {
         }
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("AEGIS").size(30.).strong().color(MINT));
-                ui.label(RichText::new("SYSTEM INTELLIGENCE  /  DESKTOP").color(MUTED));
+                ui.label(RichText::new("AEGIS").size(32.).strong().color(MINT));
+                ui.label(RichText::new("SYSTEM INTELLIGENCE   /   0.4").color(MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(if self.paused {"Resume"} else {"Pause"}).clicked() { self.paused = !self.paused; }
                     ui.label(RichText::new(if self.paused {"PAUSED"} else {"LOCAL"}).color(MINT));
@@ -95,14 +97,24 @@ impl eframe::App for Desktop {
                 let Some(s) = self.shown.history.last() else { ui.heading("Waiting for telemetry"); return; };
                 let cpu: Vec<_> = self.shown.history.iter().map(|s| s.cpu_percent/100.).collect();
                 let memory: Vec<_> = self.shown.history.iter().map(|s| s.memory_percent() as f32/100.).collect();
-                ui.heading("Live system overview");
+                ui.add_space(6.);
+                ui.label(RichText::new("System overview").size(23.).strong());
                 ui.columns(2, |cols| {
                     metric(&mut cols[0], "CPU utilization", format!("{:.1}%",s.cpu_percent), s.cpu_percent/100., &cpu);
                     metric(&mut cols[1], "Memory utilization", format!("{:.1}%  |  {}", s.memory_percent(),mib(s.memory_used_bytes)), s.memory_percent() as f32/100., &memory);
                 });
-                ui.label(format!("Network  ↓ {:.1} KiB/s   ↑ {:.1} KiB/s   |   {} visible processes",s.network_rx_bps/1024.,s.network_tx_bps/1024.,s.process_count));
+                if let Some(g) = &s.gpu {
+                    if g.devices.is_empty() { ui.label(RichText::new(format!("NVIDIA   /   {}", g.status)).color(MUTED)); }
+                    for d in &g.devices {
+                        let util = d.utilization_percent.map(|x| format!("{x}%")).unwrap_or_else(||"N/A".into());
+                        let temp = d.temperature_c.map(|x|format!("{x} C")).unwrap_or_else(||"N/A".into());
+                        let mem = d.memory_used_mib.zip(d.memory_total_mib).map(|(x,y)|format!("{x} / {y} MiB")).unwrap_or_else(||"N/A".into());
+                        ui.label(RichText::new(format!("{}    |    GPU {util}    |    VRAM {mem}    |    {temp}",d.name)).color(MINT));
+                    }
+                }
+                ui.label(format!("Network   RX {:.1} KiB/s   TX {:.1} KiB/s   |   {} visible processes",s.network_rx_bps/1024.,s.network_tx_bps/1024.,s.process_count));
                 ui.separator();
-                ui.heading("Performance indicators");
+                ui.label(RichText::new("Pressure analysis").size(18.).color(MINT));
                 let d = diagnosis::analyze(&self.shown.history);
                 if d.findings.is_empty() {
                     ui.label(if d.status=="warming_up" {"Collecting baseline…"} else {"No configured pressure rule triggered."});
@@ -112,7 +124,7 @@ impl eframe::App for Desktop {
                 }
                 ui.label(RichText::new("Indicators are correlations, not proven root causes.").color(MUTED));
                 ui.separator();
-                ui.heading("Targeted process profiler");
+                ui.label(RichText::new("Process inspector").size(18.).color(MINT));
                 if let Some(p) = self.shown.profile.as_ref() {
                     ui.horizontal(|ui| {
                         ui.label(format!("PID {} · {} · {}",p.pid,p.name.as_deref().unwrap_or("Unavailable"),p.status));
@@ -132,14 +144,14 @@ impl eframe::App for Desktop {
                 let q = self.query.to_lowercase();
                 let mut processes: Vec<_> = s.processes.iter().filter(|p| p.name.to_lowercase().contains(&q) || p.pid.to_string().contains(&q)).collect();
                 if self.sort_memory { processes.sort_by_key(|p| std::cmp::Reverse(p.memory_bytes)); }
-                egui::Grid::new("process_grid").striped(true).min_col_width(70.).show(ui, |ui| {
-                    for h in ["Process / select","PID","CPU %","RSS"] {ui.strong(h);} ui.end_row();
+                egui::Grid::new("process_grid").striped(true).min_col_width(84.).show(ui, |ui| {
+                    for h in ["Process / select","PID","CPU %","RSS","Read","Write"] {ui.strong(h);} ui.end_row();
                     for p in processes {
                         if ui.selectable_label(self.selected.load(Ordering::Relaxed)==p.pid,p.name.as_str()).clicked() { self.selected.store(p.pid,Ordering::Relaxed); }
-                        ui.monospace(p.pid.to_string()); ui.label(format!("{:.1}",p.cpu_percent));ui.label(mib(p.memory_bytes));ui.end_row();
+                        ui.monospace(p.pid.to_string()); ui.label(format!("{:.1}",p.cpu_percent));ui.label(mib(p.memory_bytes));ui.label(mib(p.read_bytes));ui.label(mib(p.written_bytes));ui.end_row();
                     }
                 });
-                ui.separator(); ui.label(RichText::new("AEGIS 0.3.0  •  No server or network connection required").color(MUTED));
+                ui.separator(); ui.label(RichText::new("AEGIS 0.4.0  •  No server or network connection required").color(MUTED));
             });
         });
         if self.smoke {

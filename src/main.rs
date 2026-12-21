@@ -41,6 +41,8 @@ enum Command {
     },
     /// Summarize a recorded session using bounded memory.
     Replay { input: PathBuf },
+    /// Compare two JSONL recordings. Deltas are candidate minus baseline.
+    Compare { baseline: PathBuf, candidate: PathBuf },
     /// Serve the local browser dashboard (loopback only).
     Serve {
         #[arg(long, default_value_t = 8765, value_parser = clap::value_parser!(u16).range(1..))]
@@ -87,12 +89,20 @@ fn main() -> Result<()> {
             let file = OpenOptions::new().write(true).create_new(true).open(&output)?;
             let mut out = BufWriter::new(file);
             let mut c = Collector::new(30);
+            let graphics = gpu::monitor();
             for _ in 0..samples {
                 thread::sleep(Duration::from_millis(interval_ms));
-                session::write_sample(&mut out, &c.sample())?;
+                let mut sample = c.sample();
+                sample.gpu = gpu::read(&graphics, sample.timestamp_ms);
+                session::write_sample(&mut out, &sample)?;
                 out.flush()?;
             }
             eprintln!("Recorded {samples} samples to {}", output.display());
+        }
+        Command::Compare { baseline, candidate } => {
+            let a = session::summarize(BufReader::new(File::open(baseline)?))?;
+            let b = session::summarize(BufReader::new(File::open(candidate)?))?;
+            println!("{}", serde_json::to_string_pretty(&session::compare(&a, &b)?)?);
         }
         Command::Replay { input } => {
             let summary = session::summarize(BufReader::new(File::open(input)?))?;
@@ -153,19 +163,15 @@ fn serve(port: u16, database: Option<PathBuf>, retain_hours: u64) -> Result<()> 
     let archive_error = Arc::new(Mutex::new(false));
     let archive_worker = Arc::clone(&archive);
     let error_worker = Arc::clone(&archive_error);
-    let gpu_state = Arc::new(Mutex::new(gpu::Snapshot::status("initializing")));
-    let gpu_worker = Arc::clone(&gpu_state);
-    thread::spawn(move || loop {
-        let snapshot = gpu::query();
-        if let Ok(mut state) = gpu_worker.lock() { *state = snapshot; } else { break; }
-        thread::sleep(Duration::from_secs(5));
-    });
+    let gpu_state = gpu::monitor();
+    let graphics = gpu_state.clone();
     let worker = Arc::clone(&history);
     thread::spawn(move || {
         let mut c = Collector::new(30);
         loop {
             thread::sleep(Duration::from_secs(1));
-            let sample = c.sample();
+            let mut sample = c.sample();
+            sample.gpu = gpu::read(&graphics, sample.timestamp_ms);
             if let Ok(mut storage) = archive_worker.lock() {
                 if let Some(db) = storage.as_mut() {
                     let failed = db.write(&sample).is_err();

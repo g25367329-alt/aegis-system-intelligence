@@ -21,7 +21,7 @@ AEGIS 0.1 focuses on a usable cross-platform collector, stable data format, loca
 
 ## Optional providers (0.2)
 
-A separate polling thread invokes NVIDIA's driver utility at five-second intervals; a three-second timeout prevents a stalled process from blocking system collection. GPU snapshots are independent of session schema v1 and are live only.
+A separate polling thread invokes NVIDIA's driver utility at five-second intervals; a three-second timeout prevents a stalled process from blocking system collection. Schema v1 now includes an optional gpu snapshot. Cached readings retain their poll timestamp and expire after 15 seconds.
 
 The optional SQLite archive stores schema-v1 samples by timestamp, prunes expired records transactionally, and exposes a bounded replay endpoint. Storage errors are exposed in the status endpoint. The in-memory live buffer remains active even if a database write fails. The archive is disabled unless a path is supplied.
 

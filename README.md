@@ -51,13 +51,27 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | Native desktop | Rust/egui live telemetry and PID profiling |
 | Process profiling | Targeted CPU, RSS, disk deltas, bounded trace and identity checking |
 | Pressure analysis | Sustained CPU/RAM and storage-capacity indicators |
-| NVIDIA GPU | Optional live GPU utilization, VRAM and temperature via nvidia-smi |
+| NVIDIA GPU | Optional live and recorded GPU utilization, VRAM and temperature via nvidia-smi |
 | SQLite archive | Opt-in persistent history with configurable retention and browser replay |
 | Anomalies | Rolling z-score with warm-up and minimum variance floors |
 | Dashboard | Live timeline, pause, window selection, process filters and sorting |
 | Diagnostics | JSON Lines recordings, local export and session import |
 | CLI | Live monitor, finite recording, streaming summary and benchmark |
 | Privacy | Loopback-only HTTP service with Host validation; no outbound telemetry |
+
+## Comparing sessions in 0.4.0
+
+Record the same workload twice under comparable conditions, then open **Sessions → Compare recordings** or run the commands below.
+
+```bash
+aegis record --samples 60 --output baseline.jsonl
+aegis record --samples 60 --output candidate.jsonl
+aegis compare baseline.jsonl candidate.jsonl
+```
+
+The report subtracts baseline from candidate. CPU uses the arithmetic mean across host samples. RAM, GPU utilization, VRAM and temperature use peaks. Percentage changes are in percentage points. GPU peaks cover all devices and may come from different cards. Missing sensors yield null deltas. Browser comparison accepts up to 32 MiB per file.
+
+**Processes** displays up to 300 host samples of GPU load history for each device in the latest reading. Recordings and opt-in SQLite archives retain the original hardware poll timestamps. Earlier JSONL files still open. Two distinct polls at or above 95% GPU load or VRAM allocation trigger a pressure indicator. Check workload timing before inferring a cause.
 
 ## New in 0.3.0 — Desktop & Process Intelligence
 
@@ -81,7 +95,7 @@ aegis serve --database aegis.db --retain-hours 24
 aegis gpu
 ```
 
-Open **Processes** to inspect live NVIDIA telemetry and **Sessions** to replay up to the latest 3,600 archived CPU/RAM/network samples. NVIDIA telemetry is independent of historical samples and requires a working driver with `nvidia-smi` on PATH. Missing or unsupported sensors are explicitly identified; values are not simulated.
+Open **Processes** to inspect live NVIDIA telemetry and **Sessions** to replay up to the latest 3,600 archived CPU/RAM/network samples. NVIDIA monitoring requires a working driver with `nvidia-smi` on PATH. Missing or unsupported sensors are explicitly identified; values are not simulated.
 
 The SQLite database remains local and can contain process names. Retention is 1–168 hours; expired samples are removed on each successful write. SQLite may retain freed pages for reuse rather than shrinking the file immediately.
 
@@ -137,7 +151,7 @@ CI builds and tests both Linux and Windows, runs a real sampling/record/replay/b
 - **Process CPU** can exceed 100% because the value represents percent of one logical CPU. Aggregate CPU is bounded to 0–100%.
 - **Network rates** use byte deltas divided by elapsed sample time. Virtual interfaces can be counted, so aggregate traffic is not unique internet throughput.
 - **Recordings** include local process names and resource usage. Treat exported files as diagnostic data; share them only after review.
-- AMD/Intel GPU support, GPU history, per-device disk throughput, native installers, stack sampling and kernel tracing remain planned. Physical NVIDIA hardware validation requires a real NVIDIA-enabled machine; CI tests parsing and endpoint behavior.
+- AMD/Intel GPU support, per-device disk throughput, native installers, stack sampling and kernel tracing remain planned. Physical NVIDIA hardware validation requires a real NVIDIA-enabled machine; CI tests parsing and endpoint behavior.
 
 See [architecture and tradeoffs](docs/architecture.md) and [contribution guide](CONTRIBUTING.md).
 

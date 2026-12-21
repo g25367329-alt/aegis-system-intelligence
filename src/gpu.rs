@@ -1,8 +1,8 @@
 //! Optional NVIDIA telemetry. Unsupported values remain null, never zero-filled.
-use serde::Serialize;
+use serde::{Serialize, Deserialize};
 use std::{process::{Command, Stdio}, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Device {
     pub index: u32,
     pub name: String,
@@ -12,15 +12,15 @@ pub struct Device {
     pub temperature_c: Option<i32>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Snapshot {
-    pub status: &'static str,
+    pub status: String,
     pub timestamp_ms: u64,
     pub devices: Vec<Device>,
 }
 impl Snapshot {
     pub fn status(status: &'static str) -> Self {
-        Self { status, timestamp_ms: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64, devices: vec![] }
+        Self { status: status.into(), timestamp_ms: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64, devices: vec![] }
     }
 }
 
@@ -80,4 +80,26 @@ mod tests {
         assert_eq!(parse("").unwrap().len(), 0);
         assert_eq!(parse("0, GPU, 104, 0, 100, 30").unwrap()[0].utilization_percent, None);
     }
+}
+
+use std::sync::{Arc, Mutex};
+pub type Monitor = Arc<Mutex<Snapshot>>;
+
+pub fn monitor() -> Monitor {
+    let state = Arc::new(Mutex::new(Snapshot::status("initializing")));
+    let worker = Arc::downgrade(&state);
+    thread::spawn(move || loop {
+        let reading = query();
+        let Some(target) = worker.upgrade() else { break };
+        if let Ok(mut snapshot) = target.lock() { *snapshot = reading; }
+        drop(target);
+        thread::sleep(Duration::from_secs(5));
+    });
+    state
+}
+
+pub fn read(state: &Monitor, now: u64) -> Option<Snapshot> {
+    let snapshot = state.lock().ok()?;
+    if now.saturating_sub(snapshot.timestamp_ms) > 15_000 { return None; }
+    Some(snapshot.clone())
 }

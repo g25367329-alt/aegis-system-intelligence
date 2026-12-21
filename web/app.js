@@ -60,6 +60,7 @@ function rows(s, id, query, max, extended) {
 }
 function render() {
   const history=state.replay||state.shown;
+  renderHardware(history);
   const s=history.at(-1), subset=history.slice(-Number($("window").value));
   if(s) {
     $("cpu").textContent=fmt(s.cpu_percent)+" %";$("memory").textContent=bytes(s.memory_used_bytes);
@@ -134,13 +135,13 @@ function openReplay(samples) {
     const peak=samples.reduce((m,s)=>Math.max(m,s.cpu_percent),0);$("session-summary").textContent=samples.length+" samples · peak CPU "+fmt(peak)+"% · "+new Date(samples[0].timestamp_ms).toLocaleString();
     status("Local session replay","");flash("Recording loaded. Overview shows the final sample and selected history window.");showView("overview");
 }
-async function refreshHardware() {
+function renderHardware(history) {
   try {
-    const response=await fetch("/api/gpu",{cache:"no-store"});
-    if(!response.ok)throw new Error("GPU unavailable");
-    const g=await response.json(), root=$("gpu-devices");root.replaceChildren();
-    const stale=Date.now()-g.timestamp_ms>15000;
-    $("gpu-status").textContent=state.replay?"Live hardware (not part of replay)":stale?"Telemetry stale":({ok:"Live NVIDIA telemetry",initializing:"Detecting hardware…",unavailable:"NVIDIA driver utility not found",no_devices:"No NVIDIA GPU detected",timeout:"GPU query timed out",error:"GPU query failed"}[g.status]||"Unknown status");
+    const root=$("gpu-devices");root.replaceChildren();
+    const g=history.at(-1)?.gpu;
+    if(!g){$("gpu-status").textContent=state.replay?"Recording has no GPU reading":"Waiting for GPU telemetry";return;}
+    const stale=!state.replay&&!state.paused&&Date.now()-g.timestamp_ms>15000;
+    $("gpu-status").textContent=(state.replay?"Recorded · ":state.paused?"Paused · ":"")+(stale?"Telemetry stale":({ok:"NVIDIA telemetry",initializing:"Detecting hardware…",unavailable:"NVIDIA driver utility not found",no_devices:"No NVIDIA GPU detected",timeout:"GPU query timed out",error:"GPU query failed"}[g.status]||"Unknown status"));
     if(stale||g.status!=="ok")return;
     const value=(n,unit)=>Number.isFinite(n)?n+unit:"—";
     for(const d of g.devices){
@@ -151,6 +152,19 @@ async function refreshHardware() {
       row.append(title,stats);
       if(Number.isFinite(d.memory_used_mib)&&d.memory_total_mib>0){const bar=document.createElement("progress");bar.max=d.memory_total_mib;bar.value=d.memory_used_mib;bar.setAttribute("aria-label","GPU memory used");row.append(bar);}
       root.append(row);
+      const points=new Map();
+      for(const sample of history.slice(-300)){
+        const poll=sample.gpu;
+        if(poll?.status!=="ok")continue;
+        const device=poll.devices.find(x=>x.index===d.index&&x.name===d.name);
+        if(Number.isFinite(device?.utilization_percent))points.set(poll.timestamp_ms,device.utilization_percent);
+      }
+      if(points.size>1){
+        const chart=document.createElement("canvas");chart.id="gpu-chart-"+root.childElementCount;
+        chart.setAttribute("aria-label","GPU load, 0 to 100 percent");chart.className="gpu-chart";
+        row.append(chart);spark(chart.id,[...points.values()],100);
+        const label=document.createElement("p");label.textContent="GPU load · "+points.size+" distinct readings · 0–100%";row.append(label);
+      }
     }
   } catch(e) {$("gpu-status").textContent="GPU telemetry unavailable";$("gpu-devices").replaceChildren();}
 }
@@ -183,5 +197,46 @@ async function refreshDiagnostics(){
     const note=document.createElement("p");note.className="empty";note.textContent="Live-only indicators; not proven root causes.";root.append(note);
   }catch(e){root.replaceChildren();$("diagnostics-status").textContent="Diagnostics unavailable";}
 }
-async function pollExtras(){await Promise.all([refreshHardware(),refreshArchive(),refreshDiagnostics()]);setTimeout(pollExtras,5000);}
+async function pollExtras(){await Promise.all([refreshArchive(),refreshDiagnostics()]);setTimeout(pollExtras,5000);}
 window.addEventListener("resize",render);render();poll();pollExtras();
+
+async function readStats(file){
+  if(!file)throw new Error("Choose both recordings.");
+  if(file.size>32*1024*1024)throw new Error("Each file must be at most 32 MiB.");
+  const stats={count:0,cpu:0,memory:0,gpu:null,vram:null,temp:null};
+  for(const line of (await file.text()).split(/\r?\n/)){
+    if(!line.trim())continue;
+    const s=JSON.parse(line);
+    if(!valid(s))throw new Error("Invalid sample in "+file.name);
+    stats.count++;
+    stats.cpu+=(s.cpu_percent-stats.cpu)/stats.count;
+    stats.memory=Math.max(stats.memory,memPct(s));
+    if(s.gpu?.status==="ok")for(const d of s.gpu.devices){
+      for(const [key,n] of [["gpu",d.utilization_percent],["vram",d.memory_used_mib],["temp",d.temperature_c]]){
+        if(Number.isFinite(n))stats[key]=stats[key]===null?n:Math.max(stats[key],n);
+      }
+    }
+  }
+  if(!stats.count)throw new Error("Empty recording.");
+  return stats;
+}
+$("compare").onclick=async()=>{
+  const output=$("comparison");output.replaceChildren();
+  try{
+    const [a,b]=await Promise.all(["baseline","candidate"].map(id=>readStats($(id).files[0])));
+    const table=document.createElement("table");
+    const header=table.createTHead().insertRow();
+    for(const text of ["Metric","Baseline","Candidate","Change"]){
+      const th=document.createElement("th");th.textContent=text;header.append(th);
+    }
+    const body=table.createTBody();
+    for(const [key,name,unit] of [["count","Samples",""],["cpu","Mean CPU","%"],["memory","Peak RAM","%"],["gpu","Peak GPU","%"],["vram","Peak VRAM"," MiB"],["temp","Peak temperature"," °C"]]){
+      const row=body.insertRow(), format=n=>key==="count"?String(n):fmt(n);
+      cell(row,name);
+      for(const n of [a[key],b[key]])cell(row,n===null?"—":format(n)+unit);
+      const diff=b[key]-a[key];
+      cell(row,a[key]===null||b[key]===null?"—":(diff>0?"+":"")+format(diff)+(unit==="%"?" pp":unit));
+    }
+    output.append(table);
+  }catch(error){output.textContent=error.message;}
+};

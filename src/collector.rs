@@ -74,7 +74,7 @@ impl Collector {
             swap_used_bytes: self.system.used_swap(),
             network_rx_bps: rx as f64 / secs,
             network_tx_bps: tx as f64 / secs,
-            process_count, processes: selected, volumes, events: vec![],
+            process_count, processes: selected, volumes, gpu: None, events: vec![],
         };
         let cpu = sample.cpu_percent as f64;
         let mem = sample.memory_percent();

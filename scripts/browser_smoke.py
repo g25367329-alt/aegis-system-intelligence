@@ -60,6 +60,25 @@ try:
             page.locator("#export-history").click()
         data = pathlib.Path(downloaded.value.path()).read_bytes()
         assert json.loads(data.splitlines()[0])["schema_version"] == 1
+        fixture = json.loads(data.splitlines()[0])
+        fixture.pop("gpu", None)
+        def recording(name, samples):
+            return {"name": name+".jsonl","mimeType":"text/plain","buffer":"\n".join(map(json.dumps,samples)).encode()}
+        baseline = recording("baseline",[dict(fixture,cpu_percent=25)])
+        samples = [dict(fixture,cpu_percent=15,timestamp_ms=i*5000,gpu={"status":"ok","timestamp_ms":i*5000,"devices":[{"name":"Fixture GPU","index":0,"utilization_percent":i*20,"memory_used_mib":2048}]}) for i in [1,2]]
+        candidate = recording("candidate",samples)
+        page.locator("#baseline").set_input_files(baseline)
+        page.locator("#candidate").set_input_files(candidate)
+        page.locator("#compare").click()
+        expect(page.locator("#comparison")).to_contain_text("-10.0 pp")
+        expect(page.locator("#comparison")).to_contain_text("2048.0 MiB")
+        page.locator("#import").set_input_files(candidate)
+        expect(page.locator("#page-title")).to_have_text("Session replay")
+        page.get_by_role("button", name="Processes", exact=True).click()
+        expect(page.locator("#gpu-devices")).to_contain_text("2 distinct readings")
+        page.get_by_role("button", name="Sessions", exact=True).click()
+        page.locator("#back-live").click()
+        page.get_by_role("button", name="Sessions", exact=True).click()
         page.locator("#import").set_input_files({"name":"test.jsonl","mimeType":"text/plain","buffer":data})
         page.get_by_text("Local session replay", exact=True).wait_for()
         expect(page.locator("#page-title")).to_have_text("Session replay")
