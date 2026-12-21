@@ -1,7 +1,7 @@
 <div align="center">
 
 # AEGIS
-**System Intelligence**
+**Performance Intelligence**
 
 Real-time observability. Reproducible diagnostics. No cloud dependency.
 
@@ -10,22 +10,22 @@ Real-time observability. Reproducible diagnostics. No cloud dependency.
 
 </div>
 
-AEGIS is a local-first observability engine for Windows and Linux, designed to turn system telemetry into actionable diagnostic context. A Rust collector, terminal interface, embedded browser dashboard and versioned recording format share the same data model. No accounts, external APIs, or background uploads.
+Investigate frame spikes on Windows, compare two workloads, and inspect nearby CPU, RAM and NVIDIA readings. AEGIS runs locally with a native Rust desktop UI, a CLI and an optional loopback dashboard.
 
-![AEGIS 0.6.1 incident desk](docs/aegis-native.png)
+[Windows x64 ZIP](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/aegis-windows-x86_64.zip) · [Linux x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/aegis-linux-x86_64.tar.gz) · [Verification run](https://github.com/g25367329-alt/aegis-system-intelligence/actions/runs/50842720396)
 
-*Actual 0.6.1 native application with real telemetry, captured during Linux CI. The chart hover inspector is visible.*
+![Performance Lab](docs/aegis-frames.png)
 
-![AEGIS 0.6.1 capture comparison and export](docs/aegis-capture.png)
-
-*Capture lab: live baseline and incident measurements from the automated recording test.*
+*Native Linux CI screenshot using synthetic frame intervals for repeatable chart verification. Live capture is Windows-only.*
 
 <details>
-<summary>Process inspector and web dashboard</summary>
+<summary>Explore the desktop with live Linux runner telemetry</summary>
 
-![AEGIS native process inspector](docs/aegis-processes.png)
+![Command center](docs/aegis-native.png)
 
-![AEGIS 0.4.0 web dashboard](docs/aegis-live.png)
+![Capture lab](docs/aegis-capture.png)
+
+![Processes](docs/aegis-processes.png)
 
 </details>
 
