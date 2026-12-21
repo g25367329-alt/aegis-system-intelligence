@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo test --all-targets
       - run: cargo build --release
       - run: cargo run --release -- watch --samples 1 --interval-ms 300
@@ -60,6 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
       - name: Install native test dependencies
         if: runner.os == 'Linux'
         run: |
@@ -99,6 +101,8 @@ jobs:
             if command -v import; then import -window root qa/aegis-capture.png; else magick import -window root qa/aegis-capture.png; fi
             sleep 7
             if command -v import; then import -window root qa/aegis-processes.png; else magick import -window root qa/aegis-processes.png; fi
+            sleep 7
+            if command -v import; then import -window root qa/aegis-frames.png; else magick import -window root qa/aegis-frames.png; fi
             wait "$pid"
           '
       - name: Upload native screenshot
@@ -141,13 +145,21 @@ jobs:
         with:
           name: aegis-native-windows-latest
           path: dist/windows
+      - name: Bundle upstream PresentMon console and notices
+        run: |
+          set -eu
+          curl -fLsS --retry 3 https://github.com/GameTechDev/PresentMon/releases/download/v2.3.1/PresentMon-2.3.1-x64.exe -o dist/windows/PresentMon.exe
+          for notice in LICENSE THIRD_PARTY; do
+            curl -fLsS --retry 3 "https://raw.githubusercontent.com/GameTechDev/PresentMon/v2.3.1/$notice.txt" -o "dist/windows/PresentMon-$notice.txt"
+          done
+          file dist/windows/PresentMon.exe | grep PE32
       - name: Package
         run: |
           chmod +x dist/linux/aegis dist/linux/aegis-desktop
-          cp LICENSE README.md assets/INTER-OFL.txt dist/linux/
-          cp LICENSE README.md assets/INTER-OFL.txt dist/windows/
-          tar -czf aegis-linux-x86_64.tar.gz -C dist/linux aegis aegis-desktop LICENSE README.md INTER-OFL.txt
-          (cd dist/windows && zip ../../aegis-windows-x86_64.zip aegis.exe aegis-desktop.exe LICENSE README.md INTER-OFL.txt)
+          cp LICENSE README.md assets/INTER-OFL.txt assets/LUCIDE-LICENSE.txt dist/linux/
+          cp LICENSE README.md assets/INTER-OFL.txt assets/LUCIDE-LICENSE.txt dist/windows/
+          tar -czf aegis-linux-x86_64.tar.gz -C dist/linux aegis aegis-desktop LICENSE README.md INTER-OFL.txt LUCIDE-LICENSE.txt
+          (cd dist/windows && zip ../../aegis-windows-x86_64.zip aegis.exe aegis-desktop.exe LICENSE README.md INTER-OFL.txt LUCIDE-LICENSE.txt PresentMon*)
           sha256sum aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip > SHA256SUMS.txt
       - name: Publish
         env:
@@ -161,5 +173,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt
           else
-            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Incident intelligence" --notes "Native incident desk, rolling event evidence, bounded baseline and incident captures, P95 comparison and local Markdown/JSON/JSONL export. Windows console and icon regression checks retained."
+            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Performance Intelligence" --notes "PresentMon capture on Windows, CSV comparison, ETW process events, NVML GPU monitoring and interactive egui_plot timelines with Lucide navigation. Capture depends on Windows tracing permissions. GPU support varies by driver."
           fi

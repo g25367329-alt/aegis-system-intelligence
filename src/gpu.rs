@@ -1,6 +1,6 @@
 //! Optional NVIDIA telemetry. Unsupported values remain null, never zero-filled.
 use serde::{Serialize, Deserialize};
-use std::{process::{Command, Stdio}, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{process::Command, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Device {
@@ -10,6 +10,10 @@ pub struct Device {
     pub memory_used_mib: Option<u64>,
     pub memory_total_mib: Option<u64>,
     pub temperature_c: Option<i32>,
+    pub graphics_mhz: Option<u32>,
+    pub memory_mhz: Option<u32>,
+    pub power_mw: Option<u32>,
+    pub limits: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -24,6 +28,7 @@ impl Snapshot {
     }
 }
 
+#[cfg(test)]
 fn parse(output: &str) -> Option<Vec<Device>> {
     output.lines().filter(|l| !l.trim().is_empty()).map(|l| {
         let v: Vec<_> = l.split(',').map(str::trim).collect();
@@ -32,12 +37,12 @@ fn parse(output: &str) -> Option<Vec<Device>> {
             index: v[0].parse().ok()?, name: v[1].to_owned(),
             utilization_percent: v[2].parse::<u32>().ok().filter(|n| *n <= 100),
             memory_used_mib: v[3].parse().ok(), memory_total_mib: v[4].parse().ok(),
-            temperature_c: v[5].parse().ok(),
+            temperature_c: v[5].parse().ok(),graphics_mhz:None,memory_mhz:None,power_mw:None,limits:None,
         })
     }).collect()
 }
 
-fn background_command(program: &str) -> Command {
+pub fn background_command(program: &str) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
     {
@@ -48,31 +53,31 @@ fn background_command(program: &str) -> Command {
 }
 
 pub fn query() -> Snapshot {
-    let child = background_command("nvidia-smi")
-        .args(["--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu",
-               "--format=csv,noheader,nounits"])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Snapshot::status("unavailable"),
-        Err(_) => return Snapshot::status("error"),
-    };
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(exit)) if exit.success() => break,
-            Ok(Some(_)) => return Snapshot::status("error"),
-            Ok(None) if start.elapsed() < Duration::from_secs(3) => thread::sleep(Duration::from_millis(25)),
-            _ => { let _ = child.kill(); let _ = child.wait(); return Snapshot::status("timeout"); }
-        }
+    use nvml_wrapper::{Nvml,enum_wrappers::device::{Clock,TemperatureSensor}};
+    static NVML: std::sync::OnceLock<Nvml> = std::sync::OnceLock::new();
+    if NVML.get().is_none(){
+        let Ok(api)=Nvml::init() else{return Snapshot::status("unavailable")};
+        let _=NVML.set(api);
     }
-    let Ok(output) = child.wait_with_output() else { return Snapshot::status("error"); };
-    let Ok(raw) = std::str::from_utf8(&output.stdout) else { return Snapshot::status("error"); };
-    match parse(raw) {
-        Some(devices) if !devices.is_empty() => Snapshot { devices, ..Snapshot::status("ok") },
-        Some(_) => Snapshot::status("no_devices"),
-        None => Snapshot::status("error"),
+    let api=NVML.get().unwrap();
+    let Ok(count)=api.device_count() else{return Snapshot::status("error")};
+    let mut result=Snapshot::status("ok");
+    for index in 0..count {
+        let Ok(dev)=api.device_by_index(index) else{continue};
+        let mem=dev.memory_info().ok();
+        result.devices.push(Device{
+            index,name:dev.name().unwrap_or_else(|_|format!("NVIDIA {index}")),
+            utilization_percent:dev.utilization_rates().ok().map(|r|r.gpu),
+            memory_used_mib:mem.as_ref().map(|m|m.used/1048576),
+            memory_total_mib:mem.as_ref().map(|m|m.total/1048576),
+            temperature_c:dev.temperature(TemperatureSensor::Gpu).ok().map(|t|t as i32),
+            graphics_mhz:dev.clock_info(Clock::Graphics).ok(),memory_mhz:dev.clock_info(Clock::Memory).ok(),
+            power_mw:dev.power_usage().ok(),
+            limits:dev.current_throttle_reasons().ok().map(|r|if r.is_empty(){"None".into()}else{format!("{r:?}")}),
+        });
     }
+    if result.devices.is_empty(){result.status=if count==0{"no_devices"}else{"error"}.into();}
+    result
 }
 
 #[cfg(test)]
@@ -103,7 +108,7 @@ pub fn monitor() -> Monitor {
         let Some(target) = worker.upgrade() else { break };
         if let Ok(mut snapshot) = target.lock() { *snapshot = reading; }
         drop(target);
-        thread::sleep(Duration::from_secs(5));
+        thread::sleep(Duration::from_secs(2));
     });
     state
 }

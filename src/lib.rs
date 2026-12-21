@@ -7,3 +7,4 @@ pub mod gpu;
 pub mod diagnosis;
 pub mod profiler;
 pub mod investigation;
+pub mod frames;

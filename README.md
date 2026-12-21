@@ -29,6 +29,15 @@ AEGIS is a local-first observability engine for Windows and Linux, designed to t
 
 </details>
 
+## Performance Intelligence 0.7.0
+
+- **Performance lab** — select a rendering PID in Processes, choose Use PID and record 30 seconds with Intel PresentMon on Windows. Keep PresentMon.exe next to aegis-desktop.exe. Windows may require Performance Log Users membership or elevated tracing permissions. CSV import also works on Linux.
+- **Benchmark** — record A and B separately, compare average FPS, low FPS and P99, then copy the comparison. The longest process/swap-chain stream by interval count wins. Use the same workload. Frame index is independent of the host timeline. CPUFrameTime is a fallback for CSV without MsBetweenPresents. These are submission or CPU cadence metrics, not displayed FPS.
+- **Low FPS** — 1000 divided by mean milliseconds of the slowest 1% or 0.1% (rounded up, minimum 100 or 1000 intervals respectively). Spikes exceed both twice the median and 33.333 ms. Long charts retain the maximum per bucket. Comparison uses all valid intervals.
+- **System timeline** — zoom CPU, RAM, GPU and VRAM history. On Windows, opt in to a 30-second FerrisETW trace of process start and exit events. The last 256 callback times and PIDs stay in memory.
+- **GPU** — nvml-wrapper reads NVIDIA sensors every two seconds without invoking nvidia-smi. Missing sensors stay unavailable. Clock-limit flags may include idle states. Freeze view pauses host display only.
+- **Dependencies** — [Intel PresentMon](https://github.com/GameTechDev/PresentMon), [FerrisETW](https://github.com/n4r1b/ferrisetw), [nvml-wrapper](https://github.com/rust-nvml/nvml-wrapper), [egui_plot](https://github.com/emilk/egui_plot), [Lucide](https://github.com/lucide-icons/lucide). SVG strokes recolored for dark mode. See bundled notices.
+
 ## Quick start
  
 [Windows x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/aegis-windows-x86_64.zip) · [Linux x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/aegis-linux-x86_64.tar.gz) · [Checksums](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/SHA256SUMS.txt)
@@ -59,7 +68,7 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | Native desktop | Rust/egui live telemetry and PID profiling |
 | Process profiling | Targeted CPU, RSS, disk deltas, bounded trace and identity checking |
 | Pressure analysis | Sustained CPU/RAM and storage-capacity indicators |
-| NVIDIA GPU | Optional live and recorded GPU utilization, VRAM and temperature via nvidia-smi |
+| NVIDIA GPU | Optional live and recorded GPU utilization, VRAM and temperature via NVML |
 | SQLite archive | Opt-in persistent history with configurable retention and browser replay |
 | Anomalies | Rolling z-score with warm-up and minimum variance floors |
 | Dashboard | Live timeline, pause, window selection, process filters and sorting |

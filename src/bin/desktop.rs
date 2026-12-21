@@ -14,18 +14,19 @@ const BLUE: Color32 = Color32::from_rgb(116, 166, 255);
 const TEXT: Color32 = Color32::from_rgb(230, 239, 249);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Page { Overview, Sessions, Processes, Hardware }
+enum Page { Overview, Frames, Timeline, Sessions, Processes, Hardware }
 
 impl Page {
     fn title(self) -> &'static str {
-        match self { Self::Overview => "Incident desk", Self::Sessions => "Capture lab", Self::Processes => "Processes",
-            Self::Hardware => "Hardware" }
+        match self { Self::Frames=>"Performance lab",Self::Timeline=>"Timeline",Self::Overview => "Command center", Self::Sessions => "Capture lab", Self::Processes => "Processes",
+            Self::Hardware => "GPU & hardware" }
     }
 }
 #[derive(Default, Clone)]
 struct Telemetry { history: Vec<Sample>, profile: Option<Report> }
 
 struct Desktop {
+    bench:Bench,
     data: Arc<Mutex<Telemetry>>,
     selected: Arc<AtomicU32>,
     lab: Arc<Mutex<Lab>>,
@@ -45,6 +46,7 @@ struct Desktop {
 }
 impl Desktop {
     fn new(cc: &eframe::CreationContext<'_>, smoke: bool, passed: Arc<AtomicBool>) -> Self {
+        egui_extras::install_image_loaders(&cc.egui_ctx);
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         let mut fonts=egui::FontDefinitions::default();
         fonts.font_data.insert("Inter".into(),egui::FontData::from_static(include_bytes!("../../assets/inter-regular.ttf")).into());
@@ -107,7 +109,7 @@ impl Desktop {
             }
         });
         let report_dir=std::env::var_os("LOCALAPPDATA").or_else(||std::env::var_os("HOME")).map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("AEGIS").join("reports").to_string_lossy().into_owned();
-        Self { data, selected, lab, report_dir, export_status:String::new(),event_sample:None,record_count:60,smoke_exported:false, page: Page::Overview, query: String::new(), sort_memory: false, paused: false,
+        Self { bench:Bench::default(),data, selected, lab, report_dir, export_status:String::new(),event_sample:None,record_count:60,smoke_exported:false, page: Page::Overview, query: String::new(), sort_memory: false, paused: false,
             shown: Telemetry::default(), smoke, started: Instant::now(), passed }
     }
 }
@@ -135,53 +137,7 @@ fn metric(ui: &mut egui::Ui, name: &str, value: &str, detail: &str, percent: Opt
 }
 fn mib(n:u64) -> String { format!("{:.1} MiB", n as f64/1048576.) }
 fn gib(n:u64) -> String { format!("{:.1} GiB", n as f64/1073741824.) }
-fn graph(ui: &mut egui::Ui, history: &[Sample]) {
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(bold("Resource timeline",17.));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
-                ui.label(RichText::new("RAM").color(BLUE)); ui.label(RichText::new("CPU").color(MINT));
-            });
-        });
-        label(ui,"Observed window · 0–100%");
-        let (outer, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(),137.),egui::Sense::hover());
-        let rect=egui::Rect::from_min_max(outer.min+egui::vec2(42.,8.),outer.max-egui::vec2(5.,22.));
-        let p=ui.painter_at(outer);
-        for i in 0..=4 {
-            let y=rect.top()+rect.height()*i as f32/4.;
-            p.line_segment([egui::pos2(rect.left(),y),egui::pos2(rect.right(),y)],egui::Stroke::new(1.,LINE));
-            p.text(egui::pos2(outer.left(),y),egui::Align2::LEFT_CENTER,format!("{}%",100-i*25),egui::FontId::proportional(11.),MUTED);
-        }
-        let count=history.len().min(120);
-        let samples=&history[history.len()-count..];
-        for (color,ram) in [(MINT,false),(BLUE,true)] {
-            let pts:Vec<_>=samples.iter().enumerate().map(|(i,s)| {
-                let v=if ram {s.memory_percent() as f32} else {s.cpu_percent};
-                egui::pos2(rect.left()+rect.width()*i as f32/(count.saturating_sub(1).max(1) as f32),
-                    rect.bottom()-rect.height()*(v/100.).clamp(0.,1.))
-            }).collect();
-            if pts.len()>1 { p.add(egui::Shape::line(pts,egui::Stroke::new(2.,color))); }
-        }
-        for (i,s) in samples.iter().enumerate(){
-            if !s.events.is_empty(){
-                let x=rect.left()+rect.width()*i as f32/(count.saturating_sub(1).max(1) as f32);
-                p.circle_filled(egui::pos2(x,rect.top()+8.),3.5,Color32::from_rgb(255,185,108));
-            }
-        }
-        if let Some(pos)=response.hover_pos().filter(|pos|rect.contains(*pos)) {
-            if count>0{
-                let i=(((pos.x-rect.left())/rect.width())*(count.saturating_sub(1) as f32)).round() as usize;
-                if let Some(s)=samples.get(i){
-                    let x=rect.left()+rect.width()*i as f32/count.saturating_sub(1).max(1) as f32;
-                    p.line_segment([egui::pos2(x,rect.top()),egui::pos2(x,rect.bottom())],egui::Stroke::new(1.,MUTED));
-                    response.on_hover_text(format!("CPU {:.1}% · RAM {:.1}% · {} events",s.cpu_percent,s.memory_percent(),s.events.len()));
-                }
-            }
-        }
-        p.text(egui::pos2(rect.left(),outer.bottom()),egui::Align2::LEFT_BOTTOM,format!("{} samples",count),egui::FontId::proportional(11.),MUTED);
-        p.text(egui::pos2(rect.right(),outer.bottom()),egui::Align2::RIGHT_BOTTOM,"Latest",egui::FontId::proportional(11.),MUTED);
-    });
-}
+include!("lab_ui.inc");
 fn pressure(ui: &mut egui::Ui, history:&[Sample]) {
     let report=diagnosis::analyze(history);
     card(ui,|ui|{
@@ -212,6 +168,9 @@ fn hardware(ui:&mut egui::Ui, s:&Sample) {
                     let util=d.utilization_percent.map(|x|format!("{x}%")).unwrap_or("Unavailable".into());
                     let temp=d.temperature_c.map(|x|format!("{x} °C")).unwrap_or("Unavailable".into());
                     ui.label(format!("Load  {util}     Temperature  {temp}"));
+                    let mhz=|x:Option<u32>|x.map(|v|format!("{v} MHz")).unwrap_or("N/A".into());
+                    ui.label(format!("Core {}     Memory {}     Board power {}",mhz(d.graphics_mhz),mhz(d.memory_mhz),d.power_mw.map(|v|format!("{:.1} W",v as f64/1000.)).unwrap_or("N/A".into())));
+                    ui.label(format!("NVML clock limits: {}",d.limits.as_deref().unwrap_or("Unavailable")));
                     if let Some((u,t))=d.memory_used_mib.zip(d.memory_total_mib) {
                         ui.add(egui::ProgressBar::new(if t>0 {(u as f32/t as f32).clamp(0.,1.)} else {0.}).fill(BLUE).text(format!("VRAM {u} / {t} MiB")));
                     } else { label(ui,"VRAM unavailable"); }
@@ -244,7 +203,17 @@ impl eframe::App for Desktop {
         }
         if self.smoke {
             let t=self.started.elapsed().as_secs();
-            if t>=16 {self.page=Page::Processes;}
+            if t>=22 {
+                self.page=Page::Frames;
+                if self.bench.runs[0].is_none(){
+                    for i in 0..2{
+                        let mut csv=String::from("Application,ProcessID,MsBetweenPresents\n");
+                        for j in 0..1300 {csv.push_str(&format!("CI fixture,1,{}\n",if j%(113+i*41)==0 {56-i*18}else{16+(j*17%7)-i*3}));}
+                        self.bench.runs[i]=Some(frames::parse(csv.as_bytes()).unwrap());
+                    }
+                    self.bench.message="Synthetic CI fixture · chart validation only".into();
+                }
+            }else if t>=16 {self.page=Page::Processes;}
             else if t>=9 {self.page=Page::Sessions;}
             if t>=5 && self.shown.history.len()>=3 {
                 if let Ok(mut lab)=self.lab.lock() {
@@ -260,18 +229,26 @@ impl eframe::App for Desktop {
             .show(ctx, |ui| {
                 ui.add_space(8.);
                 ui.label(bold("AEGIS",32.).color(MINT));
-                label(ui,"SYSTEM INTELLIGENCE");
+                label(ui,"PERFORMANCE");
                 ui.add_space(26.);
                 label(ui,"WORKSPACE");
-                for page in [Page::Overview,Page::Sessions,Page::Processes,Page::Hardware] {
+                for page in [Page::Overview,Page::Frames,Page::Timeline,Page::Sessions,Page::Processes,Page::Hardware] {
                     let chosen=self.page==page;
-                    let text=RichText::new(page.title()).size(15.).color(if chosen {MINT} else {TEXT});
-                    if ui.add_sized([ui.available_width(),44.],egui::Button::new(text)
+                    let icon=match page{
+                        Page::Overview=>egui::include_image!("../../assets/activity.svg"),
+                        Page::Frames=>egui::include_image!("../../assets/timer.svg"),
+                        Page::Timeline=>egui::include_image!("../../assets/chart-no-axes-combined.svg"),
+                        Page::Processes=>egui::include_image!("../../assets/layers.svg"),
+                        Page::Hardware=>egui::include_image!("../../assets/cpu.svg"),
+                        Page::Sessions=>egui::include_image!("../../assets/scan-line.svg"),
+                    };
+                    let text=RichText::new(page.title()).size(14.).color(if chosen {MINT} else {TEXT});
+                    if ui.add_sized([ui.available_width(),44.],egui::Button::image_and_text(egui::Image::new(icon).fit_to_exact_size(egui::vec2(18.,18.)),text)
                         .fill(if chosen {Color32::from_rgb(25,49,56)} else {Color32::from_rgb(13,21,32)})
                         .stroke(egui::Stroke::new(1.,if chosen {LINE} else {Color32::TRANSPARENT}))).clicked() {self.page=page;}
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    label(ui,"v0.6.1 · Incident intelligence");ui.label(RichText::new(if self.paused {"DISPLAY PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
+                    label(ui,"v0.7.0 · Performance");ui.label(RichText::new(if self.paused {"DISPLAY PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
                 });
             });
         egui::CentralPanel::default().frame(egui::Frame::default().fill(BG).inner_margin(egui::Margin::same(20))).show(ctx, |ui| {
@@ -348,6 +325,8 @@ impl eframe::App for Desktop {
                         });
                         pressure(ui,history);
                     },
+                    Page::Frames=>self.bench.show(ui,self.selected.load(Ordering::Relaxed)),
+                    Page::Timeline=>self.bench.timeline(ui,&self.shown.history),
                     Page::Hardware=>hardware(ui,s),
                     Page::Sessions=>{
                         card(ui,|ui|{
@@ -454,7 +433,7 @@ impl eframe::App for Desktop {
         });
         if self.smoke {
             let ready=self.smoke_exported && self.shown.history.len()>=5 && self.shown.profile.as_ref().is_some_and(|p|p.samples.len()>=2);
-            if ready && self.started.elapsed()>=Duration::from_secs(22) {
+            if ready && self.bench.runs[1].is_some() && self.started.elapsed()>=Duration::from_secs(30) {
                 self.passed.store(true,Ordering::Relaxed);ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             } else if self.started.elapsed()>Duration::from_secs(40) {ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
             ctx.request_repaint_after(Duration::from_millis(250));
