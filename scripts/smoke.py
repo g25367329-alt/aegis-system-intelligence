@@ -1,5 +1,6 @@
 """Cross-platform smoke test using only Python's standard library."""
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -49,6 +50,14 @@ try:
     with urllib.request.urlopen(base + "/api/archive") as r:
         archived = json.load(r)
         assert archived and archived[-1]["schema_version"] == 1
+    with urllib.request.urlopen(base + "/api/diagnostics") as r:
+        d = json.load(r)
+        assert d["status"] in ("warming_up", "no_rule_triggered", "indicators_detected")
+        assert isinstance(d["findings"], list)
+    report = json.loads(subprocess.check_output([str(exe), "profile", "--pid", str(os.getpid()), "--samples", "2", "--interval-ms", "300"], text=True))
+    assert report["status"] == "ok" and len(report["samples"]) == 2
+    assert report["pid"] == os.getpid() and report["samples"][0]["rss_bytes"] > 0
+    print("PASS: live targeted PID profile and diagnostic API")
     print("PASS: SQLite history and NVIDIA status")
     print("PASS: live samples, UI assets, loopback Host validation")
 finally:

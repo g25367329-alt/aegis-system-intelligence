@@ -24,3 +24,10 @@ AEGIS 0.1 focuses on a usable cross-platform collector, stable data format, loca
 A separate polling thread invokes NVIDIA's driver utility at five-second intervals; a three-second timeout prevents a stalled process from blocking system collection. GPU snapshots are independent of session schema v1 and are live only.
 
 The optional SQLite archive stores schema-v1 samples by timestamp, prunes expired records transactionally, and exposes a bounded replay endpoint. Storage errors are exposed in the status endpoint. The in-memory live buffer remains active even if a database write fails. The archive is disabled unless a path is supplied.
+
+
+## 0.3 — Targeted profiling and desktop
+
+The targeted profiler refreshes a specific PID, checks its OS-reported start time on every poll and stops if access is lost or identity changes. The first refresh initializes the CPU/disk baseline; subsequent observations use actual elapsed time. The CLI outputs JSON and the desktop keeps 120 observations. This is resource-level profiling, not stack sampling.
+
+The native egui/glow desktop is an optional Cargo feature and connects directly to the Rust collector via an in-process bounded snapshot buffer. No HTTP service is required. The web diagnostics endpoint computes findings over up to 12 recent live samples. CPU and RAM rules trigger at 90% or higher in at least 75% of at least five observations; low-capacity findings use the latest volume sample. Rules identify potential pressure, not causation.

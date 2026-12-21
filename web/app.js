@@ -167,5 +167,21 @@ $("archive-load").addEventListener("click",async()=>{
     openReplay(samples);
   }catch(e){flash("Unable to replay archive: "+e.message);}
 });
-async function pollExtras(){await Promise.all([refreshHardware(),refreshArchive()]);setTimeout(pollExtras,5000);}
+async function refreshDiagnostics(){
+  const root=$("diagnostics-findings");
+  try{
+    const r=await fetch("/api/diagnostics",{cache:"no-store"});
+    if(!r.ok)throw new Error("HTTP error");
+    const d=await r.json();root.replaceChildren();
+    $("diagnostics-status").textContent=({warming_up:"Collecting baseline…",no_rule_triggered:"No configured pressure rule triggered",indicators_detected:"Pressure indicators detected"}[d.status]||"Unknown status")+" · "+d.sample_count+" live samples";
+    for(const f of d.findings){
+      const row=document.createElement("div");row.className="diagnostic-finding";
+      const title=document.createElement("strong"),evidence=document.createElement("p"),advice=document.createElement("p");
+      title.textContent=f.metric.toUpperCase()+" · "+f.severity; evidence.textContent=f.evidence; advice.textContent=f.suggestion;
+      row.append(title,evidence,advice);root.append(row);
+    }
+    const note=document.createElement("p");note.className="empty";note.textContent="Live-only indicators; not proven root causes.";root.append(note);
+  }catch(e){root.replaceChildren();$("diagnostics-status").textContent="Diagnostics unavailable";}
+}
+async function pollExtras(){await Promise.all([refreshHardware(),refreshArchive(),refreshDiagnostics()]);setTimeout(pollExtras,5000);}
 window.addEventListener("resize",render);render();poll();pollExtras();

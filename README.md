@@ -39,6 +39,9 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | Network | Receive and transmit byte rates across visible interfaces |
 | Processes | Top CPU and memory candidates, PID, RSS and disk byte deltas |
 | Storage | Volume capacity and free space |
+| Native desktop | Rust/egui live telemetry and PID profiling |
+| Process profiling | Targeted CPU, RSS, disk deltas, bounded trace and identity checking |
+| Pressure analysis | Sustained CPU/RAM and storage-capacity indicators |
 | NVIDIA GPU | Optional live GPU utilization, VRAM and temperature via nvidia-smi |
 | SQLite archive | Opt-in persistent history with configurable retention and browser replay |
 | Anomalies | Rolling z-score with warm-up and minimum variance floors |
@@ -47,7 +50,20 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | CLI | Live monitor, finite recording, streaming summary and benchmark |
 | Privacy | Loopback-only HTTP service with Host validation; no outbound telemetry |
 
-## New in 0.2.0
+## New in 0.3.0 — Desktop & Process Intelligence
+
+Run the **native desktop application** (`aegis-desktop.exe` on Windows or `./aegis-desktop` on Linux) without a browser or local HTTP server. The desktop includes live CPU and RAM plots, network throughput, pressure indicators, a searchable process list, and a targeted process profile. Select a process to track its CPU, RSS and disk byte deltas independently of ranking changes.
+
+The CLI supports direct PID profiling, including processes outside the displayed top list:
+
+```bash
+aegis profile --pid 1234 --samples 30 --interval-ms 1000
+cargo run --features desktop --bin aegis-desktop
+```
+
+The versioned live diagnostics API and web dashboard show sustained CPU/RAM utilization and low free capacity indicators. These are transparent heuristic rules, **not** causal attribution or OS scheduler traces. GPU and SQLite history remain available in the web dashboard/CLI; desktop is a dedicated live telemetry and PID profiling surface.
+
+## Added in 0.2.0
 
 Enable persistent history (off by default):
 
@@ -112,7 +128,7 @@ CI builds and tests both Linux and Windows, runs a real sampling/record/replay/b
 - **Process CPU** can exceed 100% because the value represents percent of one logical CPU. Aggregate CPU is bounded to 0–100%.
 - **Network rates** use byte deltas divided by elapsed sample time. Virtual interfaces can be counted, so aggregate traffic is not unique internet throughput.
 - **Recordings** include local process names and resource usage. Treat exported files as diagnostic data; share them only after review.
-- AMD/Intel GPU support, GPU history, per-device disk throughput, native desktop packaging and profiler integrations remain planned. Physical NVIDIA hardware validation requires a real NVIDIA-enabled machine; CI tests parsing and endpoint behavior.
+- AMD/Intel GPU support, GPU history, per-device disk throughput, native installers, stack sampling and kernel tracing remain planned. Physical NVIDIA hardware validation requires a real NVIDIA-enabled machine; CI tests parsing and endpoint behavior.
 
 See [architecture and tradeoffs](docs/architecture.md) and [contribution guide](CONTRIBUTING.md).
 

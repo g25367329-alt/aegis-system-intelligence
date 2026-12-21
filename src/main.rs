@@ -1,4 +1,4 @@
-use aegis::{archive::Archive, collector::Collector, gpu, model::Sample, session};
+use aegis::{archive::Archive, collector::Collector, diagnosis, gpu, model::Sample, profiler::Profiler, session};
 use clap::{Parser, Subcommand};
 use std::{
     collections::VecDeque,
@@ -54,6 +54,15 @@ enum Command {
     },
     /// Query optional NVIDIA hardware telemetry as JSON.
     Gpu,
+    /// Profile a specific PID using real CPU, RSS and disk byte delta samples.
+    Profile {
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        pid: u32,
+        #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=3600))]
+        samples: u64,
+        #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(250..=60000))]
+        interval_ms: u64,
+    },
     /// Measure collector cost; results are from this machine, not a fixture.
     Benchmark {
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(2..=1000))]
@@ -91,6 +100,15 @@ fn main() -> Result<()> {
         }
         Command::Serve { port, database, retain_hours } => serve(port, database, retain_hours)?,
         Command::Gpu => println!("{}", serde_json::to_string_pretty(&gpu::query())?),
+        Command::Profile { pid, samples, interval_ms } => {
+            let mut profile = Profiler::new(pid, samples as usize);
+            for _ in 0..samples {
+                if profile.finished() { break; }
+                thread::sleep(Duration::from_millis(interval_ms));
+                profile.poll();
+            }
+            println!("{}", serde_json::to_string_pretty(profile.report())?);
+        }
         Command::Benchmark { samples } => {
             let mut c = Collector::new(30);
             let mut durations = Vec::new();
@@ -187,6 +205,11 @@ fn serve(port: u16, database: Option<PathBuf>, retain_hours: u64) -> Result<()> 
                         }
                         Err(_) => (400, "text/plain", "Invalid timestamp".to_string()),
                     }
+                }
+                "/api/diagnostics" => {
+                    let h = history.lock().map_err(|_| std::io::Error::other("collector unavailable"))?;
+                    let recent: Vec<_> = h.iter().rev().take(12).cloned().collect::<Vec<_>>().into_iter().rev().collect();
+                    (200, "application/json", serde_json::to_string(&diagnosis::analyze(&recent))?)
                 }
                 "/api/gpu" => {
                     let g = gpu_state.lock().map_err(|_| std::io::Error::other("GPU worker unavailable"))?;

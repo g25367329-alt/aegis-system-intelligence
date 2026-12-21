@@ -34,6 +34,7 @@ try:
         page.get_by_text("Local collector", exact=True).wait_for(timeout=15000)
         page.locator("#process-rows tr").first.wait_for()
         assert page.locator("#cpu").inner_text() != "—"
+        expect(page.locator("#diagnostics-status")).to_contain_text("live samples", timeout=15000)
         pid = page.locator("#process-rows tr").first.locator("td").nth(1).inner_text()
         page.locator("#search").fill(pid)
         assert page.locator("#process-rows tr").count() >= 1
