@@ -12,22 +12,26 @@ Real-time observability. Reproducible diagnostics. No cloud dependency.
 
 AEGIS is a local-first observability engine for Windows and Linux, designed to turn system telemetry into actionable diagnostic context. A Rust collector, terminal interface, embedded browser dashboard and versioned recording format share the same data model. No accounts, external APIs, or background uploads.
 
-![AEGIS 0.3.0 web dashboard on Linux CI](docs/aegis-live.png)
+![AEGIS 0.4.0 web dashboard on Linux CI](docs/aegis-live.png)
 
-*Actual 0.3.0 browser integration capture with live collector data.*
+*Actual 0.4.0 browser integration capture with live collector data.*
 
 <details>
 <summary>Native desktop — real CI capture</summary>
 
-![AEGIS 0.3.0 native Rust desktop with live PID profile](docs/aegis-native.png)
+![AEGIS 0.4.0 native Rust desktop with live PID profile](docs/aegis-native.png)
 
 *Linux Xvfb smoke test; the selected PID is the running AEGIS desktop process. No simulated data.*
 
 </details>
 
 ## Quick start
+ 
+[Windows x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.4.0/aegis-windows-x86_64.zip) · [Linux x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.4.0/aegis-linux-x86_64.tar.gz) · [Checksums](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.4.0/SHA256SUMS.txt)
 
-Install a stable Rust toolchain, then:
+Extract the archive and launch **aegis-desktop**. For the browser dashboard, run **aegis serve**.
+
+To build from source, install stable Rust and run the following commands.
 
 ```bash
 git clone https://github.com/g25367329-alt/aegis-system-intelligence.git
