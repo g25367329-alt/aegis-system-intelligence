@@ -6,3 +6,4 @@ pub mod archive;
 pub mod gpu;
 pub mod diagnosis;
 pub mod profiler;
+pub mod investigation;

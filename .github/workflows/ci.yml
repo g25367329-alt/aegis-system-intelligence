@@ -95,7 +95,9 @@ jobs:
             pid=$!
             sleep 6
             if command -v import; then import -window root qa/aegis-native.png; else magick import -window root qa/aegis-native.png; fi
-            sleep 5
+            sleep 6
+            if command -v import; then import -window root qa/aegis-capture.png; else magick import -window root qa/aegis-capture.png; fi
+            sleep 7
             if command -v import; then import -window root qa/aegis-processes.png; else magick import -window root qa/aegis-processes.png; fi
             wait "$pid"
           '
@@ -159,5 +161,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt
           else
-            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Desktop redesign" --notes "Redesigned native dashboard with separate navigation, enforced dark theme, original application icon, no-window NVIDIA polling on Windows and telemetry-driven UI refresh. Windows console and icon regression checks are included."
+            gh release create "$tag" aegis-linux-x86_64.tar.gz aegis-windows-x86_64.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "AEGIS ${tag#v} — Incident intelligence" --notes "Native incident desk, rolling event evidence, bounded baseline and incident captures, P95 comparison and local Markdown/JSON/JSONL export. Windows console and icon regression checks retained."
           fi

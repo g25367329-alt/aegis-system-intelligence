@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 use aegis::{collector::Collector, diagnosis, model::Sample, profiler::{Profiler, Report}};
+use aegis::investigation::{self, Lab, Slot};
 use eframe::egui::{self, Color32, RichText};
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU32, Ordering}};
 use std::time::{Duration, Instant};
@@ -13,12 +14,12 @@ const BLUE: Color32 = Color32::from_rgb(116, 166, 255);
 const TEXT: Color32 = Color32::from_rgb(230, 239, 249);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Page { Overview, Processes, Hardware, Diagnostics }
+enum Page { Overview, Sessions, Processes, Hardware }
 
 impl Page {
     fn title(self) -> &'static str {
-        match self { Self::Overview => "Overview", Self::Processes => "Processes",
-            Self::Hardware => "Hardware", Self::Diagnostics => "Diagnostics" }
+        match self { Self::Overview => "Incident desk", Self::Sessions => "Capture lab", Self::Processes => "Processes",
+            Self::Hardware => "Hardware" }
     }
 }
 #[derive(Default, Clone)]
@@ -27,6 +28,12 @@ struct Telemetry { history: Vec<Sample>, profile: Option<Report> }
 struct Desktop {
     data: Arc<Mutex<Telemetry>>,
     selected: Arc<AtomicU32>,
+    lab: Arc<Mutex<Lab>>,
+    report_dir: String,
+    export_status: String,
+    event_sample: Option<u64>,
+    record_count: usize,
+    smoke_exported: bool,
     page: Page,
     query: String,
     sort_memory: bool,
@@ -59,6 +66,8 @@ impl Desktop {
         cc.egui_ctx.set_style(style);
         let data = Arc::new(Mutex::new(Telemetry::default()));
         let selected = Arc::new(AtomicU32::new(if smoke { std::process::id() } else { 0 }));
+        let lab = Arc::new(Mutex::new(Lab::default()));
+        let capture_worker = lab.clone();
         let (worker, target) = (data.clone(), selected.clone());
         let repaint = cc.egui_ctx.clone();
         std::thread::spawn(move || {
@@ -75,6 +84,7 @@ impl Desktop {
                     current = pid;
                     profiler = if pid == 0 { None } else { Some(Profiler::new(pid,120)) };
                 } else if let Some(p) = profiler.as_mut() { p.poll(); }
+                if let Ok(mut capture)=capture_worker.lock(){capture.ingest(&sample);}
                 let Ok(mut state) = worker.lock() else { break; };
                 if state.history.len() >= 120 { state.history.remove(0); }
                 state.history.push(sample);
@@ -83,7 +93,8 @@ impl Desktop {
                 repaint.request_repaint();
             }
         });
-        Self { data, selected, page: Page::Overview, query: String::new(), sort_memory: false, paused: false,
+        let report_dir=std::env::var_os("LOCALAPPDATA").or_else(||std::env::var_os("HOME")).map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("AEGIS").join("reports").to_string_lossy().into_owned();
+        Self { data, selected, lab, report_dir, export_status:String::new(),event_sample:None,record_count:60,smoke_exported:false, page: Page::Overview, query: String::new(), sort_memory: false, paused: false,
             shown: Telemetry::default(), smoke, started: Instant::now(), passed }
     }
 }
@@ -111,13 +122,13 @@ fn gib(n:u64) -> String { format!("{:.1} GiB", n as f64/1073741824.) }
 fn graph(ui: &mut egui::Ui, history: &[Sample]) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Resource utilization").size(17.).strong());
+            ui.label(RichText::new("Resource timeline").size(17.).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
                 ui.label(RichText::new("RAM").color(BLUE)); ui.label(RichText::new("CPU").color(MINT));
             });
         });
-        label(ui,"Recent samples · 0–100%");
-        let (outer, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(),200.),egui::Sense::hover());
+        label(ui,"Observed window · 0–100%");
+        let (outer, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(),155.),egui::Sense::hover());
         let rect=egui::Rect::from_min_max(outer.min+egui::vec2(42.,8.),outer.max-egui::vec2(5.,22.));
         let p=ui.painter_at(outer);
         for i in 0..=4 {
@@ -155,6 +166,11 @@ fn pressure(ui: &mut egui::Ui, history:&[Sample]) {
     });
 }
 fn hardware(ui:&mut egui::Ui, s:&Sample) {
+    ui.columns(3,|cols|{
+        metric(&mut cols[0],"CPU NOW",&format!("{:.1}%",s.cpu_percent),"Aggregate CPU",Some(s.cpu_percent/100.),MINT);
+        metric(&mut cols[1],"RAM NOW",&format!("{:.1}%",s.memory_percent()),&format!("{} / {}",gib(s.memory_used_bytes),gib(s.memory_total_bytes)),Some(s.memory_percent() as f32/100.),BLUE);
+        metric(&mut cols[2],"NETWORK RX",&format!("{:.1} KiB/s",s.network_rx_bps/1024.),&format!("TX {:.1} KiB/s",s.network_tx_bps/1024.),None,MINT);
+    });
     card(ui,|ui|{
         ui.label(RichText::new("Graphics devices").size(17.).strong());
         match &s.gpu {
@@ -194,7 +210,19 @@ impl eframe::App for Desktop {
                 }
             }
         }
-        if self.smoke && self.started.elapsed()>=Duration::from_secs(8) { self.page=Page::Processes; }
+        if self.smoke {
+            let t=self.started.elapsed().as_secs();
+            if t>=16 {self.page=Page::Processes;}
+            else if t>=9 {self.page=Page::Sessions;}
+            if t>=5 && self.shown.history.len()>=3 {
+                if let Ok(mut lab)=self.lab.lock() {
+                    if lab.baseline.is_empty(){lab.save(Slot::Baseline,self.shown.history.clone());lab.start(Slot::Incident,3);}
+                    if !self.smoke_exported && !lab.incident.is_empty() {
+                        self.smoke_exported=investigation::export(&std::env::temp_dir().join("aegis-smoke"),&lab).is_ok();
+                    }
+                }
+            }
+        }
         egui::SidePanel::left("navigation").exact_width(206.).resizable(false)
             .frame(egui::Frame::default().fill(Color32::from_rgb(13,21,32)).inner_margin(egui::Margin::same(16)))
             .show(ctx, |ui| {
@@ -202,7 +230,7 @@ impl eframe::App for Desktop {
                 ui.label(RichText::new("AEGIS").size(32.).strong().color(MINT));
                 label(ui,"SYSTEM INTELLIGENCE");
                 ui.add_space(34.);
-                for page in [Page::Overview,Page::Processes,Page::Hardware,Page::Diagnostics] {
+                for page in [Page::Overview,Page::Sessions,Page::Processes,Page::Hardware] {
                     let chosen=self.page==page;
                     let text=RichText::new(page.title()).size(15.).color(if chosen {MINT} else {TEXT});
                     if ui.add_sized([ui.available_width(),44.],egui::Button::new(text)
@@ -210,14 +238,14 @@ impl eframe::App for Desktop {
                         .stroke(egui::Stroke::new(1.,if chosen {LINE} else {Color32::TRANSPARENT}))).clicked() {self.page=page;}
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    label(ui,"v0.5.0 · Local monitoring");ui.label(RichText::new(if self.paused {"SAMPLING PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
+                    label(ui,"v0.6.0 · Incident intelligence");ui.label(RichText::new(if self.paused {"DISPLAY PAUSED"} else {"LOCAL TELEMETRY"}).color(MINT).size(12.));
                 });
             });
         egui::CentralPanel::default().frame(egui::Frame::default().fill(BG).inner_margin(egui::Margin::same(20))).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(self.page.title()).size(28.).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(if self.paused {"Resume"} else {"Pause"}).clicked(){self.paused=!self.paused;}
+                    if ui.button(if self.paused {"Resume view"} else {"Freeze view"}).clicked(){self.paused=!self.paused;}
                     ui.label(RichText::new(if self.paused {"PAUSED"} else {"LIVE"}).color(MINT).size(13.));
                 });
             });
@@ -226,34 +254,131 @@ impl eframe::App for Desktop {
                 let Some(s)=self.shown.history.last() else {ui.heading("Waiting for telemetry");return;};
                 match self.page {
                     Page::Overview=>{
-                        ui.columns(3,|cols|{
-                            metric(&mut cols[0],"CPU", &format!("{:.1}%",s.cpu_percent), "Aggregate processor load",Some(s.cpu_percent/100.),MINT);
-                            metric(&mut cols[1],"RAM",&format!("{:.1}%",s.memory_percent()),&format!("{} / {}",gib(s.memory_used_bytes),gib(s.memory_total_bytes)),Some(s.memory_percent() as f32/100.),BLUE);
-                            let gpu=s.gpu.as_ref().and_then(|g|g.devices.first());
-                            let util=gpu.and_then(|d|d.utilization_percent);
-                            let val=util.map(|v|format!("{v}%")).unwrap_or("N/A".into());
-                            let name=gpu.map(|d|d.name.as_str()).unwrap_or("GPU telemetry unavailable");
-                            metric(&mut cols[2],"GPU 0",&val,name,util.map(|v|v as f32/100.),MINT);
+                        let history=&self.shown.history;
+                        let evidence=investigation::analyze(history);
+                        let recording=self.lab.lock().map(|l|l.recording.is_some()).unwrap_or(true);
+                        card(ui,|ui|{
+                            ui.horizontal(|ui|{
+                                ui.vertical(|ui|{
+                                    ui.label(RichText::new("Rolling evidence window").color(MINT).size(18.).strong());
+                                    label(ui,&format!("{} samples · {:.1}s observed · local only",evidence.samples,evidence.duration_ms as f64/1000.));
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                                    if ui.add_enabled(!recording,egui::Button::new(RichText::new("Capture incident").color(BG).strong()).fill(MINT)).clicked(){
+                                        if let Ok(mut lab)=self.lab.lock(){lab.save(Slot::Incident,history.clone());}
+                                        self.page=Page::Sessions;
+                                    }
+                                    if ui.add_enabled(!recording,egui::Button::new("Save baseline")).clicked(){
+                                        if let Ok(mut lab)=self.lab.lock(){lab.save(Slot::Baseline,history.clone());}
+                                        self.page=Page::Sessions;
+                                    }
+                                });
+                            });
                         });
-                        graph(ui,&self.shown.history);
+                        ui.columns(3,|cols|{
+                            metric(&mut cols[0],"CPU P95",&investigation::value(evidence.cpu_p95),&format!("Peak {}",investigation::value(evidence.cpu_peak)),evidence.cpu_p95.map(|v|v as f32/100.),MINT);
+                            metric(&mut cols[1],"RAM PEAK",&investigation::value(evidence.ram_peak),&format!("Now {} / {}",gib(s.memory_used_bytes),gib(s.memory_total_bytes)),evidence.ram_peak.map(|v|v as f32/100.),BLUE);
+                            metric(&mut cols[2],"ANOMALY EVENTS",&evidence.events.to_string(),&format!("{} pressure indicator(s)",evidence.findings.len()),None, MINT);
+                        });
+                        graph(ui,history);
                         ui.columns(2,|cols|{
                             card(&mut cols[0],|ui|{
-                                ui.label(RichText::new("Network activity").size(17.).strong());
-                                ui.label(RichText::new(format!("RX  {:.1} KiB/s",s.network_rx_bps/1024.)).size(21.).color(MINT));
-                                ui.label(RichText::new(format!("TX  {:.1} KiB/s",s.network_tx_bps/1024.)).size(21.).color(BLUE));
-                                label(ui,&format!("{} visible processes",s.process_count));
+                                ui.label(RichText::new("Evidence at peak CPU").size(17.).strong());
+                                label(ui,"Observed CPU-ranked processes · select to profile live PID");
+                                if evidence.peak_processes.is_empty(){label(ui,"No process observations available");}
+                                for p in &evidence.peak_processes{
+                                    ui.horizontal(|ui|{
+                                        if ui.button(&p.name).clicked(){self.selected.store(p.pid,Ordering::Relaxed);self.page=Page::Processes;}
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(RichText::new(format!("{:.1}%",p.cpu_percent)).color(MINT));label(ui,&format!("PID {}",p.pid));});
+                                    });
+                                }
+                                label(ui,"Per-core CPU values; correlation, not causation.");
                             });
                             card(&mut cols[1],|ui|{
-                                ui.label(RichText::new("Top CPU consumers").size(17.).strong());
-                                for p in s.processes.iter().take(3){
-                                    ui.horizontal(|ui|{ui.label(&p.name);ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(RichText::new(format!("{:.1}%",p.cpu_percent)).color(MINT));});});
+                                ui.label(RichText::new("Anomaly timeline").size(17.).strong());
+                                label(ui,"Select an event to inspect the recorded sample");
+                                let mut count=0;
+                                for sample in history.iter().rev(){
+                                    for event in &sample.events {
+                                        if count>=5{break}
+                                        count+=1;
+                                        if ui.selectable_label(self.event_sample==Some(sample.timestamp_ms),format!("{}   score {:.1}   {:.1}s ago",event.metric,event.score,s.timestamp_ms.saturating_sub(sample.timestamp_ms) as f64/1000.)).clicked(){self.event_sample=Some(sample.timestamp_ms);}
+                                    }
+                                    if count>=5{break}
+                                }
+                                if count==0{ui.label(RichText::new("No anomalous samples yet").color(MINT));label(ui,"Keep AEGIS open while reproducing a slowdown.");}
+                                if let Some(sample)=self.event_sample.and_then(|ts|history.iter().find(|x|x.timestamp_ms==ts)){
+                                    ui.separator();ui.label(format!("CPU {:.1}% · RAM {:.1}% · {} processes",sample.cpu_percent,sample.memory_percent(),sample.process_count));
+                                    for e in &sample.events{label(ui,&format!("{}: {:.2} vs baseline {:.2}",e.metric,e.value,e.baseline));}
                                 }
                             });
                         });
-                        pressure(ui,&self.shown.history);
+                        pressure(ui,history);
                     },
                     Page::Hardware=>hardware(ui,s),
-                    Page::Diagnostics=>pressure(ui,&self.shown.history),
+                    Page::Sessions=>{
+                        card(ui,|ui|{
+                            ui.label(RichText::new("Compare two measured windows").size(21.).strong());
+                            label(ui,"Capture normal operation, reproduce the issue, then capture the incident. Recording continues while the display is frozen.");
+                            ui.horizontal(|ui|{
+                                ui.label("Recording length");
+                                for n in [30,60,120]{ui.selectable_value(&mut self.record_count,n,format!("{n} samples"));}
+                            });
+                        });
+                        let lab=self.lab.lock().map(|l|l.clone()).unwrap_or_default();
+                        if let Some((slot,n,samples))=&lab.recording {
+                            card(ui,|ui|{
+                                ui.label(RichText::new(format!("RECORDING {:?}  ·  {} / {}",slot,samples.len(),n)).color(MINT).strong());
+                                ui.add(egui::ProgressBar::new(samples.len() as f32 / *n as f32).fill(MINT).desired_height(8.));
+                                if ui.button("Finish now").clicked(){if let Ok(mut l)=self.lab.lock(){l.finish();}}
+                            });
+                        }
+                        ui.columns(2,|cols|{
+                            for (i,(slot,name,samples)) in [(Slot::Baseline,"Baseline",&lab.baseline),(Slot::Incident,"Incident",&lab.incident)].into_iter().enumerate(){
+                                card(&mut cols[i],|ui|{
+                                    ui.label(RichText::new(name).color(if i==0{BLUE}else{MINT}).size(20.).strong());
+                                    let e=investigation::analyze(samples);
+                                    label(ui,&format!("{} samples · {:.1}s",e.samples,e.duration_ms as f64/1000.));
+                                    ui.horizontal(|ui|{
+                                        if ui.add_enabled(lab.recording.is_none(),egui::Button::new("Record new")).clicked(){if let Ok(mut l)=self.lab.lock(){l.start(slot,self.record_count);}}
+                                        if ui.add_enabled(lab.recording.is_none(),egui::Button::new("Save displayed window")).clicked(){if let Ok(mut l)=self.lab.lock(){l.save(slot,self.shown.history.clone());}}
+                                    });
+                                    ui.label(format!("CPU P95  {}",investigation::value(e.cpu_p95)));
+                                    ui.label(format!("Peak RAM  {}",investigation::value(e.ram_peak)));
+                                    label(ui,&format!("{} anomaly events",e.events));
+                                });
+                            }
+                        });
+                        let a=investigation::analyze(&lab.baseline);let b=investigation::analyze(&lab.incident);
+                        card(ui,|ui|{
+                            ui.label(RichText::new("Before / after").size(18.).strong());
+                            egui::Grid::new("comparison").striped(true).min_col_width(105.).spacing([14.,8.]).show(ui,|ui|{
+                                for h in ["Metric","Baseline","Incident","Change"]{ui.label(RichText::new(h).color(MUTED));}ui.end_row();
+                                for (name,x,y) in [("CPU P95",a.cpu_p95,b.cpu_p95),("CPU peak",a.cpu_peak,b.cpu_peak),("RAM peak",a.ram_peak,b.ram_peak)]{
+                                    ui.label(name);ui.label(investigation::value(x));ui.label(investigation::value(y));ui.label(RichText::new(investigation::delta(x,y)).color(MINT));ui.end_row();
+                                }
+                            });
+                            label(ui,"Percentage-point differences, not proof of optimization or causation.");
+                        });
+                        card(ui,|ui|{
+                            ui.label(RichText::new("Incident evidence / candidate ranking").size(18.).strong());
+                            label(ui,"Only observed top CPU/RAM processes are ranked; PID reuse within a recording may conflate observations.");
+                            if b.candidates.is_empty(){label(ui,"Capture an incident to populate the ranking.");}
+                            egui::Grid::new("incident_candidates").striped(true).spacing([14.,6.]).show(ui,|ui|{
+                                for h in ["Process / PID","Peak CPU","Peak RSS","Observed samples"]{ui.label(RichText::new(h).color(MUTED));}ui.end_row();
+                                for p in b.candidates.iter().take(5){ui.label(format!("{} / {}",p.name,p.pid));ui.label(format!("{:.1}%",p.peak_cpu));ui.label(mib(p.peak_rss));ui.label(format!("{} / {}",p.appearances,b.samples));ui.end_row();}
+                            });
+                        });
+                        card(ui,|ui|{
+                            ui.label(RichText::new("Report export").size(18.).strong());
+                            label(ui,"Markdown summary + JSON evidence + both raw JSONL recordings");
+                            ui.add(egui::TextEdit::singleline(&mut self.report_dir).desired_width(ui.available_width()));
+                            if ui.add_enabled(!lab.baseline.is_empty()&&!lab.incident.is_empty(),egui::Button::new("Export investigation")).clicked() {
+                                self.export_status=match investigation::export(std::path::Path::new(&self.report_dir),&lab){Ok(p)=>format!("Saved: {}",p.display()),Err(e)=>format!("Export failed: {e}")};
+                            }
+                            if !self.export_status.is_empty(){ui.label(&self.export_status);}
+                        });
+                    },
                     Page::Processes=>{
                         card(ui,|ui|{
                             ui.label(RichText::new("Process inspector").size(17.).strong());
@@ -295,10 +420,10 @@ impl eframe::App for Desktop {
             });
         });
         if self.smoke {
-            let ready=self.shown.history.len()>=5 && self.shown.profile.as_ref().is_some_and(|p|p.samples.len()>=2);
-            if ready && self.started.elapsed()>=Duration::from_secs(16) {
+            let ready=self.smoke_exported && self.shown.history.len()>=5 && self.shown.profile.as_ref().is_some_and(|p|p.samples.len()>=2);
+            if ready && self.started.elapsed()>=Duration::from_secs(22) {
                 self.passed.store(true,Ordering::Relaxed);ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if self.started.elapsed()>Duration::from_secs(25) {ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
+            } else if self.started.elapsed()>Duration::from_secs(40) {ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }

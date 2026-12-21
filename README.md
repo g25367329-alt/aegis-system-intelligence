@@ -14,7 +14,7 @@ AEGIS is a local-first observability engine for Windows and Linux, designed to t
 
 ![AEGIS 0.5.0 native dashboard](docs/aegis-native.png)
 
-*Actual cloud CI screenshot of the running native application.*
+*Actual cloud CI screenshot of the previous native application (0.5.0).*
 
 <details>
 <summary>Process inspector and web dashboard</summary>
@@ -27,7 +27,7 @@ AEGIS is a local-first observability engine for Windows and Linux, designed to t
 
 ## Quick start
  
-[Windows x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.5.0/aegis-windows-x86_64.zip) · [Linux x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.5.0/aegis-linux-x86_64.tar.gz) · [Checksums](https://github.com/g25367329-alt/aegis-system-intelligence/releases/download/v0.5.0/SHA256SUMS.txt)
+[Windows x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/aegis-windows-x86_64.zip) · [Linux x64](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/aegis-linux-x86_64.tar.gz) · [Checksums](https://github.com/g25367329-alt/aegis-system-intelligence/releases/latest/download/SHA256SUMS.txt)
 
 Extract the archive and launch **aegis-desktop**. For the browser dashboard, run **aegis serve**.
 
@@ -62,6 +62,16 @@ Get a platform binary from [Releases](https://github.com/g25367329-alt/aegis-sys
 | Diagnostics | JSON Lines recordings, local export and session import |
 | CLI | Live monitor, finite recording, streaming summary and benchmark |
 | Privacy | Loopback-only HTTP service with Host validation; no outbound telemetry |
+
+## Incident intelligence 0.6.0
+
+- **Incident desk:** rolling CPU/RAM timeline, CPU P95, peak observations, anomaly event detail and live PID profiling.
+- **Capture lab:** save the displayed window, or independently record 30, 60 or 120 samples for baseline and incident. Freezing the screen does not stop recording.
+- **Compare:** measured changes in CPU P95, peak CPU and peak RAM; incident process candidates ranked by observed peak CPU.
+- **Export:** two JSONL recordings, machine-readable evidence JSON and a Markdown comparison report in a new local directory.
+- **[Editable Figma design](https://www.figma.com/design/6ENR5JICroRlCHSZlhaWWM)** — example values, not captured telemetry. The native application uses real samples.
+
+The recorded process list is limited to observed top CPU/RAM candidates; PID reuse inside a window may conflate observations. Anomaly and pressure signals are not proof of causation. Sessions stay in memory until exported.
 
 ## Desktop 0.5.0
 
