@@ -39,7 +39,7 @@ function drawTimeline(samples) {
   const left=49,right=w-9,top=10,bottom=h-27,pw=Math.max(1,right-left),ph=Math.max(1,bottom-top);
   c.font="12px system-ui";c.fillStyle="#a9bfcc";c.strokeStyle="#233946";c.lineWidth=1;c.textAlign="right";
   for(let i=0;i<=5;i++){const y=top+ph*i/5;c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.fillText(String(100-i*20)+"%",left-8,y+4);}
-  c.textAlign="center";for(let i=0;i<=6;i++){const x=left+pw*i/6;c.beginPath();c.moveTo(x,top);c.lineTo(x,bottom);c.stroke();if(samples.length>1&&i>0&&i<6)c.fillText(clock(samples[Math.round((samples.length-1)*i/6)].timestamp_ms),x,bottom+19);}
+  const ticks=Math.max(2,Math.min(6,Math.floor(pw/90)));c.textAlign="center";for(let i=0;i<=ticks;i++){const x=left+pw*i/ticks;c.beginPath();c.moveTo(x,top);c.lineTo(x,bottom);c.stroke();if(samples.length>1&&i>0&&i<ticks)c.fillText(clock(samples[Math.round((samples.length-1)*i/ticks)].timestamp_ms),x,bottom+19);}
   if(!samples.length){c.fillText("Waiting for live samples",left+pw/2,top+ph/2);return;}
   const x=i=>samples.length===1?right:left+i*pw/(samples.length-1),y=v=>bottom-ph*Math.min(100,Math.max(0,v))/100;
   for(const [get,col,fill] of [[s=>s.cpu_percent,"#61f3cf",true],[memPct,"#b8e4f2",false]]){
